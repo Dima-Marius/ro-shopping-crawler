@@ -1,8 +1,12 @@
 import { today, type Store } from "../catalog";
 import { allowed, load, type Load } from "./http";
-import { iso, sha, type Catalog, type CatalogFetcher } from "./manifest";
+import { iso, printedRange, sha, type Catalog, type CatalogFetcher } from "./manifest";
 import { identify, validWindow, type Price } from "./prices";
 import { discoverAuchan } from "./auchan";
+import { freshful } from "./freshful";
+import { sezamo } from "./sezamo";
+import { bringo, wolt } from "./delivery";
+import { auchanOnline } from "./auchan-online";
 
 function catalog(
   store: Store,
@@ -131,13 +135,44 @@ function publication(html: string) {
   if (!match) throw Error("Lipsește publicația Publitas");
   return JSON.parse(match[1]);
 }
-function mega(html: string, url: string) {
+async function mega(html: string, url: string, getText: (url: string) => Promise<string>) {
   const pub = publication(html);
-  const pdfUrl = pub.config?.downloadPdfUrl;
-  if (!pdfUrl || !allowed("Mega Image", pdfUrl)) throw Error("Mega Image · lipsește PDF-ul oficial");
-  return [
-    catalog("Mega Image", url, "mega", { catalogId: String(pub.id), pdfUrl, title: "Revista Mega Image" }),
-  ];
+  const issue = (p: ReturnType<typeof publication>, source: string) => {
+    const pdfUrl = p.config?.downloadPdfUrl;
+    if (!pdfUrl || !allowed("Mega Image", pdfUrl)) throw Error("Mega Image · lipsește PDF-ul oficial");
+    return catalog("Mega Image", source, "mega", {
+      catalogId: String(p.id),
+      pdfUrl,
+      title: "Revista Mega Image",
+    });
+  };
+  const found = [issue(pub, url)];
+  // The hub switches covers while offers in the preceding issue can still
+  // run through Sunday. Only request its PDF after checking the printed cover.
+  const m = String(pub.slug).match(/^rev-nr-(\d{1,2})-(20\d\d)_e-comm$/);
+  if (m && Number(m[1]) > 1) {
+    const slug = "rev-nr-" + String(Number(m[1]) - 1).padStart(m[1].length, "0") + "-" + m[2] + "_e-comm";
+    const previous = "https://revista.mega-image.ro/" + slug + "/";
+    try {
+      const prior = publication(await getText(previous));
+      if (prior.slug !== slug || !pub.groupId || prior.groupId !== pub.groupId || !prior.cacheToken)
+        return found;
+      const spreads = JSON.parse(
+        await getText(previous + "spreads.json?version=" + encodeURIComponent(prior.cacheToken)),
+      );
+      const cover = spreads[0]?.pages?.[0]?.text?.slice(0, 120) ?? "";
+      const dates = printedRange(cover);
+      if (dates && dates.validFrom <= today() && today() <= dates.validTo)
+        found.push({
+          ...issue(prior, previous),
+          ...dates,
+          title: "Revista Mega Image nr. " + (Number(m[1]) - 1),
+        });
+    } catch {
+      // Older public issues are optional. The linked current issue remains mandatory.
+    }
+  }
+  return found;
 }
 
 // Publitas flattens columns into a single string. A price pair must be
@@ -214,7 +249,51 @@ async function carrefour(html: string, getText: (url: string) => Promise<string>
   return found;
 }
 
+export function froo(html: string, url: string) {
+  const section = html.split('data-term-slug="frooferta">')[1];
+  const dates = section?.match(
+    /Promoția este valabilă în perioada (\d{1,2}\.\d\d\.20\d\d) (?:&#8211;|–|-) (\d{1,2}\.\d\d\.20\d\d)/g,
+  );
+  if (dates?.length !== 1) throw Error("Froo · perioadă neconfirmată");
+  const window = printedRange(dates[0].replace("&#8211;", "–").replace(/\b(\d)\./g, "0$1."));
+  if (!window) throw Error("Froo · perioadă invalidă");
+  const prices: Price[] = [];
+  for (const card of section.split(dates[0])[0].split('<div class="product-item">').slice(1)) {
+    if (
+      !card.includes("product-price--has-promotion-price") ||
+      /product-price__from|has-app-price|de la:|cupon|card|al doilea|\d\s*\+\s*\d/i.test(card)
+    )
+      continue;
+    const name = card.match(/class="product-item-content__title">([^<>]+)<\/h3>/)?.[1];
+    const size = card.match(/product-item-content__informations">([^<>]+)<\/p>/)?.[1];
+    const pct = card.match(/class="product-price__discount">-(\d+)%</)?.[1];
+    const pair = (prefix: string) => {
+      const whole = card.match(new RegExp(prefix + 'main">\\s*(\\d+)<'))?.[1];
+      const cents = card.match(new RegExp(prefix + 'decimal">\\s*(\\d\\d)\\s*<'))?.[1];
+      return Number(whole + "." + cents);
+    };
+    if (name && size && pct && identify(name))
+      prices.push({
+        name,
+        size,
+        percent: Number(pct),
+        page: 1,
+        url,
+        price: pair("product-price__text--"),
+        regular: pair("product-price__base-"),
+      });
+  }
+  if (!prices.length) throw Error("Froo · nicio reducere eligibilă la preț fix");
+  return [catalog("Froo", url, "structured", { ...window, prices })];
+}
+
 const hubs: Partial<Record<Store, RegExp>> = {
+  Freshful: /^https:\/\/www\.freshful\.ro\/oferte\/?$/,
+  Sezamo: /^https:\/\/www\.sezamo\.ro\/cautare\/?$/,
+  Bringo: /^https:\/\/www\.bringo\.ro\/ro\/search\/carrefour_orhideea\/?$/,
+  Wolt: /^https:\/\/wolt\.com\/ro\/rou\/bucharest\/venue\/profi-bd-timisoara-101-bucuresti-3717\/?$/,
+  Froo: /^https:\/\/froo\.ro\/frooferta\/?$/,
+  "Auchan online": /^https:\/\/www\.auchan\.ro\/fructe-si-legume\/legume-proaspete\/c\/?$/,
   Penny: /^https:\/\/www\.penny\.ro\/oferte\/?$/,
   Kaufland: /^https:\/\/www\.kaufland\.ro\/cataloage-cu-reduceri\.html$/,
   "Mega Image": /^https:\/\/revista\.mega-image\.ro\/$/,
@@ -227,16 +306,24 @@ export function official(store: Store, url: string, get: Load = load): CatalogFe
     liveOnly: true,
     async discover(src, signal) {
       const getText = async (u: string) => (await get(store, u, signal)).bytes.toString();
+      const base = src.replace(/\/$/, "");
+      if (store === "Freshful") return freshful(base, getText);
+      if (store === "Sezamo") return sezamo(base, getText);
+      if (store === "Bringo") return bringo(base, getText);
+      if (store === "Wolt") return wolt(base, getText);
+      if (store === "Auchan online") return auchanOnline(base, getText);
       if (store === "Auchan") return discoverAuchan(getText);
       const asset = await get(store, src, signal),
         html = asset.bytes.toString();
       switch (store) {
+        case "Froo":
+          return froo(html, asset.url);
         case "Penny":
           return penny(html, asset.url, getText);
         case "Kaufland":
           return kaufland(html, asset.url);
         case "Mega Image":
-          return mega(html, asset.url);
+          return mega(html, asset.url, getText);
         case "Carrefour":
           return carrefour(html, getText);
         default:

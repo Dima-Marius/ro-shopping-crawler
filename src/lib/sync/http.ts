@@ -9,6 +9,12 @@ const hosts: Record<Store, string[]> = {
   Kaufland: ["kaufland.ro", "kaufland.com", "leaflets.schwarz"],
   Carrefour: ["carrefour.ro", "view.publitas.com"],
   Auchan: ["auchan.ro", "eu1.digital-catalogue.com"],
+  Freshful: ["www.freshful.ro"],
+  Sezamo: ["www.sezamo.ro"],
+  Bringo: ["www.bringo.ro"],
+  Froo: ["froo.ro"],
+  Wolt: ["wolt.com"],
+  "Auchan online": ["www.auchan.ro"],
 };
 // Never trust a catalog, embed or redirect to select an arbitrary network target.
 export function allowed(store: Store, url: string) {

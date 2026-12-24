@@ -2,8 +2,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Copy, ShoppingBasket, Trash2 } from "lucide-react";
-import { Brand, Product, Stepper, useList, type Entry } from "@/components/common";
-import { money, stores, active, today } from "@/lib/catalog";
+import { Brand, Product, Stepper, useList, PriceSource, type Entry } from "@/components/common";
+import { locations, money, stores, active, today } from "@/lib/catalog";
 import { quantity } from "@/lib/pricing";
 const total = (list: Entry[]) => money(list.reduce((t, l) => t + l.offer.price * l.count, 0)) + " lei";
 export default function List() {
@@ -20,7 +20,7 @@ export default function List() {
       "*Lista mea de cumpărături*" + (isDemo ? " (include prețuri demo)" : ""),
       ...groups.flatMap(({ store, items }) => [
         "",
-        "*" + store + " · " + total(items) + "*",
+        "*" + store + (locations[store] ? " · " + locations[store] : "") + " · " + total(items) + "*",
         ...items.map(
           ({ offer: o, count, done }) =>
             (done ? "✓ " : "☐ ") +
@@ -34,6 +34,7 @@ export default function List() {
             " · " +
             money(o.price * count) +
             " lei" +
+            (o.observed ? " (preț online din " + o.from + ")" : "") +
             (!active(o, day) ? " (expirat)" : ""),
         ),
       ]),
@@ -100,7 +101,8 @@ export default function List() {
                     <p>
                       {o.brand} {quantity(o.ingredient, o.size)} · {money(o.price)} lei
                     </p>
-                    {!active(o, day) && <small>Ofertă expirată</small>}
+                    <PriceSource offer={o} />
+                    {!active(o, day) && <small>{o.observed ? "Reverifică prețul" : "Ofertă expirată"}</small>}
                   </div>
                   <Stepper value={count} onChange={(n) => change(o.id, n)} />
                   <b>{money(o.price * count)} lei</b>

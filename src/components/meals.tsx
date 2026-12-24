@@ -3,7 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Clock, Flame, Dumbbell, ChevronRight, ArrowLeft, ShoppingBasket, Store, Route } from "lucide-react";
-import { Brand, Stepper, useList } from "./common";
+import { Brand, Stepper, useList, PriceSource } from "./common";
 import { recipes, scaled, type Recipe } from "@/lib/recipes";
 import { ingredients, money, type Id, type Offer } from "@/lib/catalog";
 import { optimize, quantity, type Basket } from "@/lib/pricing";
@@ -23,7 +23,17 @@ function Stats({ r }: { r: Recipe }) {
   );
 }
 const tags = ["Toate", "Sub 15 lei/porție", "High Protein", "Rapid 20 min", "Buget"];
-export function Meals({ prices, demo }: { prices: (number | null)[]; demo: boolean }) {
+export function Meals({
+  prices: all,
+  discounts,
+  demo,
+}: {
+  prices: (number | null)[];
+  discounts?: (number | null)[];
+  demo: boolean;
+}) {
+  const [only, setOnly] = useState(false);
+  const prices = only && discounts ? discounts : all;
   const [tag, filter] = useState(0);
   const visible = recipes.filter((r, i) => {
     const price = prices[i] ?? Infinity;
@@ -36,8 +46,15 @@ export function Meals({ prices, demo }: { prices: (number | null)[]; demo: boole
           <h1>Rețete pentru săptămână</h1>
           <p className="subtitle">
             Prețuri {demo ? "demo " : ""}calculate pentru 2 porții, cu pachete întregi din cel mult 2
-            magazine.
+            magazine. Estimarea exclude livrarea și valoarea minimă a comenzii.
           </p>
+          {discounts && (
+            <label className="price-mode">
+              <input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} /> Doar
+              reduceri cu perioadă confirmată
+            </label>
+          )}
+          {discounts && !only && <p className="mt-1">Estimările includ și prețuri online observate azi.</p>}
         </div>
       </div>
       <div className="shops meal-tags">
@@ -49,7 +66,7 @@ export function Meals({ prices, demo }: { prices: (number | null)[]; demo: boole
       </div>
       <div className="meals">
         {visible.map((r) => (
-          <Link className="panel meal" key={r.slug} href={"/retete/" + r.slug}>
+          <Link className="panel meal" key={r.slug} href={"/retete/" + r.slug + (only ? "?reduceri=1" : "")}>
             <img alt="" src={"/images/meal" + r.image + ".webp"} />
             <div>
               <h3>{r.title}</h3>
@@ -110,6 +127,7 @@ function Pick({
                       <p>
                         {o.brand} {count} × {quantity(o.ingredient, o.size)} · {money(o.price)} lei/pachet
                       </p>
+                      <PriceSource offer={o} />
                     </div>
                     <b>{money(o.price * count)} lei</b>
                   </div>
@@ -136,10 +154,24 @@ function Pick({
     </section>
   );
 }
-export function Calculator({ r, data, demo }: { r: Recipe; data: Offer[]; demo: boolean }) {
+export function Calculator({
+  r,
+  data,
+  demo,
+  discountsOnly,
+}: {
+  r: Recipe;
+  data: Offer[];
+  demo: boolean;
+  discountsOnly: boolean;
+}) {
+  const [only, setOnly] = useState(discountsOnly);
   const [n, setN] = useState(2),
     [owned, setOwned] = useState<string[]>([]);
-  const { ranking, single, split, savings, worthTrip } = optimize(scaled(r, n, owned), data);
+  const { ranking, single, split, savings, worthTrip } = optimize(
+    scaled(r, n, owned),
+    only ? data.filter((o) => !o.observed) : data,
+  );
   return (
     <>
       <Link href="/retete" className="link flex items-center gap-1 mb-5">
@@ -184,8 +216,15 @@ export function Calculator({ r, data, demo }: { r: Recipe; data: Offer[]; demo: 
           <div className="mb-4">
             <h2>Unde cumperi mai ieftin?</h2>
             <p className="mt-1">
-              Prețuri {demo ? "demo " : ""}pentru pachete întregi · fără costul deplasării
+              Prețuri {demo ? "demo " : ""}pentru pachete întregi · estimarea exclude livrarea și valoarea
+              minimă a comenzii
             </p>
+            {data.some((o) => o.observed) && (
+              <label className="price-mode">
+                <input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} /> Doar
+                reduceri cu perioadă confirmată
+              </label>
+            )}
           </div>
           {owned.length === Object.keys(r.needs).length ? (
             <section className="empty panel">
@@ -196,7 +235,7 @@ export function Calculator({ r, data, demo }: { r: Recipe; data: Offer[]; demo: 
             <div className="strategies">
               <Pick basket={single} n={n}>
                 <details>
-                  <summary>Clasament · 7 magazine</summary>
+                  <summary>Clasament · {ranking.length} magazine și canale</summary>
                   {ranking.map((b, i) => (
                     <div className="itemline" key={i}>
                       <Brand store={b.shops[0]} />

@@ -1,5 +1,5 @@
 import { it, expect, describe } from "vitest";
-import { type Offer, active, discount, money } from "../src/lib/catalog";
+import { type Offer, active, discount, money, stores } from "../src/lib/catalog";
 import { seedOffers } from "../src/lib/seed";
 import { recipes, scaled } from "../src/lib/recipes";
 import { normalize, packs, unitPrice, optimize, winners, quantity } from "../src/lib/pricing";
@@ -55,7 +55,7 @@ describe("optimizer", () => {
   ];
   it("includes incomplete stores in the ranking but excludes them from single-store totals", () => {
     const { ranking, single, split, savings, worthTrip } = optimize(needs, prices);
-    expect(ranking).toHaveLength(7);
+    expect(ranking).toHaveLength(stores.length);
     expect(single?.shops).toEqual(["Penny"]);
     expect(single?.total).toBe(1450);
     expect(split?.shops).toEqual(["Kaufland", "Lidl"]);

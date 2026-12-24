@@ -6,7 +6,8 @@ import { db, feed, sources, runs, offers } from "../src/lib/db";
 import { priceUnit, quantity, unitPrice } from "../src/lib/pricing";
 import { fetcher } from "../src/lib/sync/discovery";
 import { inspectPage } from "../src/lib/sync/vision";
-import { syncStore } from "../src/lib/sync";
+import { discoveryTimeout, syncStore } from "../src/lib/sync";
+import { printCoverage } from "./coverage";
 
 // Only copy the source registry. Cached offers, jobs, demo data and processed
 // hashes must never satisfy this test or affect a later real import.
@@ -30,7 +31,7 @@ function isolate() {
 const provider = process.env.GEMINI_API_KEY ? "Gemini" : process.env.OPENAI_API_KEY ? "OpenAI" : null;
 async function check(store: Store) {
   const { url } = db().select().from(sources).where(eq(sources.store, store)).get()!;
-  const discovered = await fetcher(store, url).discover(url, AbortSignal.timeout(15000));
+  const discovered = await fetcher(store, url).discover(url, AbortSignal.timeout(discoveryTimeout(store)));
   const day = today();
   const candidates = discovered
     .filter(
@@ -81,6 +82,19 @@ async function check(store: Store) {
       o.to,
       o.source!.url,
     );
+  const observed = feed({ allowDemo: false, includeObserved: true }).data.filter(
+    (o) => o.store === store && o.observed,
+  );
+  if (observed.length)
+    console.log(
+      store,
+      "·",
+      observed.length,
+      "prețuri observate azi, excluse din reduceri · exemplu",
+      observed[0].name,
+      money(observed[0].price),
+      observed[0].source?.url,
+    );
   if (!prices.length || status !== "OK")
     throw Error(status + " · " + prices.length + " oferte active cu sursă · " + (run?.message ?? ""));
   console.log(store, prices.length, "oferte active. Verifică prețurile în catalog:");
@@ -123,6 +137,11 @@ async function main() {
   console.log(
     results.reduce((sum, r) => sum + (r.status === "fulfilled" ? r.value : 0), 0),
     "oferte active verificate automat.",
+  );
+  const { data, day } = feed({ allowDemo: false, includeObserved: true });
+  printCoverage(
+    data.filter((o) => o.observed || results[selected.indexOf(o.store)]?.status === "fulfilled"),
+    day,
   );
   if (failures) process.exitCode = 1;
 }

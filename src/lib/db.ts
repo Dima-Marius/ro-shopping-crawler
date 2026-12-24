@@ -2,7 +2,7 @@ import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { sqliteTable, text, integer, real } from "drizzle-orm/sqlite-core";
 import { and, desc, eq, gte, lte, lt, inArray } from "drizzle-orm";
-import { stores, today, zone, type Store, type Offer } from "./catalog";
+import { active, stores, today, zone, type Store, type Offer } from "./catalog";
 import { seedOffers } from "./seed";
 
 const defaults: Record<Store, string> = {
@@ -13,6 +13,12 @@ const defaults: Record<Store, string> = {
   "Mega Image": "https://revista.mega-image.ro/",
   Carrefour: "https://carrefour.ro/cataloage",
   Auchan: "https://www.auchan.ro/cataloagele-auchan/catalog-auchan",
+  Freshful: "https://www.freshful.ro/oferte",
+  Sezamo: "https://www.sezamo.ro/cautare",
+  Bringo: "https://www.bringo.ro/ro/search/carrefour_orhideea",
+  Wolt: "https://wolt.com/ro/rou/bucharest/venue/profi-bd-timisoara-101-bucuresti-3717",
+  Froo: "https://froo.ro/frooferta/",
+  "Auchan online": "https://www.auchan.ro/fructe-si-legume/legume-proaspete/c",
 };
 export const sources = sqliteTable("source", {
   store: text().$type<Store>().primaryKey(),
@@ -35,6 +41,13 @@ export const offers = sqliteTable("offer", {
   status: text().$type<"published" | "review" | "archived" | "rejected">().notNull(),
   confidence: real().notNull(),
 });
+// A refreshed storefront replaces its previous selection atomically, including
+// removed products and price corrections at an unchanged URL.
+export const snapshots = sqliteTable("storefront", {
+  store: text().$type<Store>().primaryKey(),
+  hash: text().notNull(),
+  data: text({ mode: "json" }).$type<Offer[]>().notNull(),
+});
 export const runs = sqliteTable("sync_run", {
   id: integer().primaryKey(),
   store: text().$type<Store>().notNull(),
@@ -49,6 +62,7 @@ function open() {
   sqlite.pragma("journal_mode = WAL");
   sqlite.exec(`
  CREATE TABLE IF NOT EXISTS source(store TEXT PRIMARY KEY,url TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS storefront(store TEXT PRIMARY KEY,hash TEXT NOT NULL,data TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS catalog(key TEXT PRIMARY KEY, store TEXT,title TEXT,url TEXT,start TEXT,end TEXT,simulated INTEGER);
  CREATE TABLE IF NOT EXISTS offer(id TEXT PRIMARY KEY,data TEXT,start TEXT,end TEXT,status TEXT,confidence REAL);
  CREATE INDEX IF NOT EXISTS availability ON offer(status,end,start);
@@ -94,7 +108,7 @@ export function seed(day = today()) {
   });
   return data.length;
 }
-export function feed({ allowDemo = true } = {}) {
+export function feed({ allowDemo = true, includeObserved = false } = {}) {
   const day = today();
   const read = () =>
     db()
@@ -104,7 +118,13 @@ export function feed({ allowDemo = true } = {}) {
       .all()
       .map((r) => r.data);
   let data = read();
-  const live = data.filter((o) => !o.demo);
+  const online = db()
+    .select()
+    .from(snapshots)
+    .all()
+    .flatMap((s) => s.data)
+    .filter((o) => !o.demo && active(o, day) && (includeObserved || !o.observed));
+  const live = [...data.filter((o) => !o.demo), ...online];
   if (live.length || !allowDemo) return { data: live, day, demo: false };
   if (shared.seedDay !== day) {
     seed(day);
@@ -130,7 +150,7 @@ export function dashboard() {
       const success = db()
         .select()
         .from(runs)
-        .where(and(eq(runs.store, source.store), eq(runs.status, "OK")))
+        .where(and(eq(runs.store, source.store), inArray(runs.status, ["OK", "Prețuri online"])))
         .orderBy(desc(runs.id))
         .get();
       const windows = db()
@@ -139,7 +159,16 @@ export function dashboard() {
         .where(and(eq(catalogs.store, source.store), gte(catalogs.end, day)))
         .orderBy(catalogs.start)
         .all();
-      return { ...source, history, success, windows };
+      const online = db().select().from(snapshots).where(eq(snapshots.store, source.store)).get()?.data ?? [];
+      const current = online.filter((o) => active(o, day));
+      return {
+        ...source,
+        history,
+        success,
+        windows,
+        discounts: current.filter((o) => !o.observed).length,
+        observed: current.filter((o) => o.observed).length,
+      };
     });
   const review = db()
     .select()

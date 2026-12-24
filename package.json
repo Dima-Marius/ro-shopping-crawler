@@ -13,6 +13,7 @@
     "sync": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx scripts/sync.ts",
     "test": "vitest run",
     "test:live": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx scripts/live.ts",
+    "test:rollover": "node --import tsx scripts/rollover.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

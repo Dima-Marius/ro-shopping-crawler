@@ -442,6 +442,39 @@ kbd {
 .logo6 {
   background: none;
 }
+.logo7,
+.logo8,
+.logo9,
+.logo10,
+.logo11,
+.logo12 {
+  font-size: 15px;
+  background: #136644;
+}
+.logo8 {
+  background: #993e08;
+}
+.logo9 {
+  background: #154492;
+}
+.logo10 {
+  background: #00749b;
+}
+.logo11 {
+  background: #c41632;
+}
+.logo12 {
+  background: #6a2779;
+}
+.price-mode {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 4px;
+  font-size: 14px;
+  cursor: pointer;
+  accent-color: #136644;
+}
 .discount {
   font-size: 13px;
   letter-spacing: -0.02em;

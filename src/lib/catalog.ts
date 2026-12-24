@@ -1,5 +1,19 @@
-export const stores = ["Penny", "Kaufland", "Profi", "Mega Image", "Lidl", "Carrefour", "Auchan"] as const;
+export const demoStores = [
+  "Penny",
+  "Kaufland",
+  "Profi",
+  "Mega Image",
+  "Lidl",
+  "Carrefour",
+  "Auchan",
+] as const;
+export const onlineStores = ["Freshful", "Sezamo", "Bringo", "Wolt", "Auchan online"] as const;
+export const stores = [...demoStores, ...onlineStores, "Froo"] as const;
 export type Store = (typeof stores)[number];
+export const locations: Partial<Record<Store, string>> = {
+  Bringo: "Carrefour Orhideea",
+  Wolt: "Profi Bd. Timișoara 101",
+};
 export const categories = ["Toate", "Carne", "Lactate", "Legume & Fructe", "Cămară", "Brutărie"] as const;
 export type Unit = "g" | "ml" | "buc";
 export type CanonicalIngredient = {
@@ -49,6 +63,8 @@ export type Offer = {
   from: string;
   to: string;
   demo: boolean;
+  // An undated online price can only be used for estimates on the day it was seen.
+  observed?: true;
   source?: { url: string; page: number; catalogHash: string };
 };
 export const zone = "Europe/Bucharest";

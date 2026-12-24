@@ -172,15 +172,31 @@ export function megaPage(c: Catalog, p: Page) {
     const old = cell.filter((w) => /^\d+,\d\d$/.test(w.s) && Math.abs(w.y - tag.y + 39) < 5);
     const unit = cell.map((w) => w.s.match(/^(\d+,\d\d) LEI\/(?:KG|L)$/)).filter((m) => m !== null);
     if (cents.length !== 1 || pct.length !== 1 || old.length !== 1 || unit.length !== 1) continue;
-    const label = cell.filter((w) => w.h >= 8.5 && w.h < 10 && w.y < tag.y - 50).sort((a, b) => a.y - b.y);
-    if (label.length < 2 || label.some((w) => Math.abs(w.x - label[0].x) > 3)) continue;
-    const size = label.at(-1)!.s;
+    let label = cell.filter((w) => w.h >= 8.5 && w.h < 10 && w.y < tag.y - 50).sort((a, b) => a.y - b.y);
+    if (!label.length) {
+      // On the side-label layout the product sits immediately to the left
+      // of the price. Require the complete three-line stack and its unit rate.
+      label = p.words
+        .filter(
+          (w) =>
+            w.h >= 8.5 && w.h < 10 && Math.abs(tag.x - w.x - 90) < 4 && w.y > tag.y - 33 && w.y < tag.y - 5,
+        )
+        .sort((a, b) => a.y - b.y);
+      if (label.length !== 3) continue;
+    }
+    if (
+      label.length < 2 ||
+      label.some(
+        (w, i) => Math.abs(w.x - label[0].x) > 3 || (i > 0 && Math.abs(w.y - label[i - 1].y - 10) > 2),
+      )
+    )
+      continue;
+    const description = label.map((w) => w.s).join(" ");
+    const split = description.match(/^(.+?)[,\s]+(\d+(?:[.,]\d+)?\s*(?:KG|G|ML|L))$/i);
+    if (!split) continue;
     const offer = checked(c, {
-      name: label
-        .slice(0, -1)
-        .map((w) => w.s)
-        .join(" "),
-      size,
+      name: split[1],
+      size: split[2],
       page: p.number,
       price: Number(tag.s + cents[0].s) / 100,
       regular: decimal(old[0].s),

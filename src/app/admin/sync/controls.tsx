@@ -23,19 +23,22 @@ function Source({ source }: { source: Props["info"][number] }) {
         Ultimul succes ·{" "}
         {source.success ? timestamp(source.success.time) + " (" + source.success.status + ")" : "—"}
       </p>
-      {source.windows.length ? (
-        source.windows.map((w) => (
-          <p key={w.key}>
-            <a className="link" href={w.url} target="_blank" rel="noreferrer">
-              {w.title}
-            </a>{" "}
-            · {w.start && w.end ? w.start + " – " + w.end : "Perioadă necunoscută"}
-            {w.simulated ? " · simulare" : ""}
-          </p>
-        ))
-      ) : (
-        <p>Fără catalog activ</p>
+      {(source.observed > 0 || source.discounts > 0) && (
+        <p>
+          {source.discounts} reduceri active · {source.observed} prețuri online observate azi
+        </p>
       )}
+      {source.windows.length
+        ? source.windows.map((w) => (
+            <p key={w.key}>
+              <a className="link" href={w.url} target="_blank" rel="noreferrer">
+                {w.title}
+              </a>{" "}
+              · {w.start && w.end ? w.start + " – " + w.end : "Perioadă necunoscută"}
+              {w.simulated ? " · simulare" : ""}
+            </p>
+          ))
+        : !source.observed && !source.discounts && <p>Fără catalog activ</p>}
       {last && (
         <p>
           {last.message.startsWith("Fără cheie")
@@ -123,8 +126,9 @@ export default function Controls({ info, review, vision, local }: Props) {
           Program săptămânal · 07:00
         </h3>
         <p>
-          Luni — Lidl · Miercuri — Kaufland, Penny, Carrefour · Joi — Mega Image, Profi, Auchan. Arhivare
-          zilnică la 00:00, ora României.
+          Luni — Lidl · Miercuri — Kaufland, Penny, Carrefour, Froo · Joi — Mega Image, Profi, Auchan. Zilnic
+          — Freshful, Sezamo, Bringo (Carrefour Orhideea), Wolt (Profi Bd. Timișoara 101) și Auchan online.
+          Arhivare zilnică la 00:00, ora României.
         </p>
         {vision === "dezactivat" && (
           <p className="mt-2">

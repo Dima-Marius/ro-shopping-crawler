@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { stores } from "../src/lib/catalog";
+import { stores, onlineStores } from "../src/lib/catalog";
 import { feed, seed } from "../src/lib/db";
 import { tick } from "../src/lib/sync";
 import * as discovery from "../src/lib/sync/discovery";
@@ -62,5 +62,5 @@ it("retries a missed release at 07:00, activates the next period and archives th
 
   vi.stubEnv("GEMINI_API_KEY", "test-only");
   vi.setSystemTime(new Date("2027-01-05T05:00:00Z"));
-  expect((await tick()).results).toEqual([]);
+  expect((await tick()).results.map((r) => r.store)).toEqual(onlineStores);
 });

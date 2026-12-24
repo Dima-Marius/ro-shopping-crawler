@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Radar, ChefHat, ShoppingBasket, MapPin, Settings, Check, Plus, Minus, X } from "lucide-react";
-import { type Store, type Offer, stores, ingredients } from "@/lib/catalog";
+import { type Store, type Offer, stores, demoStores, ingredients, locations, shortDate } from "@/lib/catalog";
 import type { Line } from "@/lib/pricing";
 
 export function Brand({ store }: { store: Store }) {
@@ -36,12 +36,23 @@ export function Brand({ store }: { store: Store }) {
             <path fill="#e51034" d="m3 20 9-10q6-10 9-4l3 2-3 1-1 10-5-3-3 4H9l4-6-7 6z" />
             <circle cx="18" cy="7" r="1.4" fill="white" />
           </svg>
+        ) : stores.indexOf(store) >= demoStores.length ? (
+          store[0]
         ) : (
           store.toUpperCase()
         )}
       </span>
       {store}
     </span>
+  );
+}
+export function PriceSource({ offer: o }: { offer: Offer }) {
+  if (!o.source) return null;
+  return (
+    <a className="link text-xs block" href={o.source.url} target="_blank" rel="noreferrer">
+      {locations[o.store] && locations[o.store] + " · "}
+      {o.observed ? "Preț observat pe " + shortDate(o.from) : "Verifică oferta"} ↗
+    </a>
   );
 }
 export function Product({ offer }: { offer: Offer }) {

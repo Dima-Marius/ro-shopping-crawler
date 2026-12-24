@@ -13,8 +13,9 @@ export type Catalog = {
   pdfUrl?: string;
   pdf?: Buffer;
   labels: string[];
-  format?: "lidl" | "kaufland" | "mega" | "structured" | "auchan";
+  format?: "lidl" | "kaufland" | "mega" | "structured" | "auchan" | "online";
   prices?: import("./prices").Price[];
+  observations?: import("./prices").Observation[];
   wordUrls?: string[];
 };
 export interface CatalogFetcher {

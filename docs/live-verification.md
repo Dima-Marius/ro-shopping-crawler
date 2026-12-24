@@ -1,5 +1,7 @@
 # Verificarea ofertelor din 24 decembrie 2026
 
+Acesta este raportul inițial pentru șapte lanțuri. [Verificarea extinsă](live-expansion.md) include sursele online, ofertele suplimentare și trecerea dintre trei ediții Mega Image.
+
 **19 oferte active din 5 magazine, pentru 10 din cele 25 de ingrediente.** Am comparat cantitățile, prețurile și perioadele importate cu paginile comercianților. Am folosit ora locală din București. Perioadele includ ultima zi. Linkurile pot expira după înlocuirea cataloagelor.
 
 Testul `npm run test:live` a folosit o bază SQLite în memorie, fără oferte anterioare, fără date demo și fără chei Vision. A ieșit cu codul 1 deoarece două magazine nu aveau oferte active verificate. Rularea `npm run sync` a salvat rezultatele în baza locală. Rularea repetată nu a duplicat ofertele.

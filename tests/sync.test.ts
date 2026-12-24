@@ -1,6 +1,6 @@
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { PDFDocument } from "@napi-rs/canvas";
-import { active, today, shift } from "../src/lib/catalog";
+import { active, today, shift, onlineStores } from "../src/lib/catalog";
 import { db, offers, feed, row, archive, dashboard } from "../src/lib/db";
 import { seedOffers } from "../src/lib/seed";
 import { scheduled, syncStore, catalogKey } from "../src/lib/sync";
@@ -109,11 +109,17 @@ it("gates by confidence, pack dimensions and page metadata", () => {
   expect(() => extraction.parse({ ...item, price: "wrong" })).toThrow();
 });
 it("schedules both sides of daylight saving in Bucharest", () => {
-  expect(scheduled(new Date("2026-01-05T05:00Z")).shops).toEqual(["Lidl"]);
-  expect(scheduled(new Date("2026-07-06T04:00Z")).shops).toEqual(["Lidl"]);
+  expect(scheduled(new Date("2026-01-05T05:00Z")).shops).toEqual(["Lidl", ...onlineStores]);
+  expect(scheduled(new Date("2026-07-06T04:00Z")).shops).toEqual(["Lidl", ...onlineStores]);
   expect(scheduled(new Date("2026-07-06T05:00Z")).shops).toEqual([]);
   expect(scheduled(new Date("2026-07-07T21:00Z")).cleanup).toBe(true);
-  expect(scheduled(new Date("2026-07-08T04:00Z")).shops).toEqual(["Kaufland", "Penny", "Carrefour"]);
+  expect(scheduled(new Date("2026-07-08T04:00Z")).shops).toEqual([
+    "Kaufland",
+    "Penny",
+    "Carrefour",
+    "Froo",
+    ...onlineStores,
+  ]);
 });
 it("archives only past offers, including unreviewed ones", () => {
   const [o] = seedOffers(day);

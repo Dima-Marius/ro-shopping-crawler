@@ -1,4 +1,4 @@
-import { ids, ingredients, stores, shift, type Offer, type Id } from "./catalog";
+import { ids, ingredients, demoStores, shift, type Offer, type Id } from "./catalog";
 // Standard pack, winning pack price in bani, winning chain, discount and brand.
 const prices: Record<Id, [number, number, number, number, string]> = {
   piept_de_pui: [1000, 2199, 0, 29, "Puiul Gospodarului"],
@@ -29,7 +29,7 @@ const prices: Record<Id, [number, number, number, number, string]> = {
 };
 export function seedOffers(day: string): Offer[] {
   return ids.flatMap((id, i) =>
-    stores.map((store, s) => {
+    demoStores.map((store, s) => {
       const [base, min, winner, pct, brand] = prices[id];
       const size =
         s === winner

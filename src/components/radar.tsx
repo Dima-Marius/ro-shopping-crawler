@@ -18,7 +18,7 @@ import {
   Clock3,
   ArrowUpRight,
 } from "lucide-react";
-import { Add, Brand, Product, Drawer } from "./common";
+import { Add, Brand, Product, Drawer, PriceSource } from "./common";
 import {
   ingredients,
   range,
@@ -69,11 +69,15 @@ function Compare({ data, o, close }: { data: Offer[]; o: Offer; close: () => voi
             <p>
               {x.brand} {x.name} · {quantity(x.ingredient, x.size)}
             </p>
-            <p>Până pe {shortDate(x.to)}</p>
-            {x.source && (
-              <a className="link text-xs" href={x.source.url} target="_blank" rel="noreferrer">
-                Verifică în catalog · pag. {x.source.page} ↗
-              </a>
+            {!x.observed && <p>Până pe {shortDate(x.to)}</p>}
+            {x.observed ? (
+              <PriceSource offer={x} />
+            ) : (
+              x.source && (
+                <a className="link text-xs" href={x.source.url} target="_blank" rel="noreferrer">
+                  Verifică în catalog · pag. {x.source.page} ↗
+                </a>
+              )
             )}
           </div>
           <div className="shrink-0 text-right">
@@ -88,7 +92,9 @@ function Compare({ data, o, close }: { data: Offer[]; o: Offer; close: () => voi
     </Drawer>
   );
 }
-export default function Radar({ data, day, demo }: { data: Offer[]; day: string; demo: boolean }) {
+export default function Radar({ data: all, day, demo }: { data: Offer[]; day: string; demo: boolean }) {
+  const [include, setInclude] = useState(all.every((o) => o.observed));
+  const data = include ? all : all.filter((o) => !o.observed);
   const [category, choose] = useState(0),
     [shops, select] = useState<Store[]>([]),
     [sort, order] = useState(0);
@@ -138,9 +144,22 @@ export default function Radar({ data, day, demo }: { data: Offer[]; day: string;
             {range(start, shift(start, 6))} {start.slice(0, 4)}
             <i />
             {data.length} {data.length >= 20 ? "de " : ""}
-            {data.length === 1 ? "ofertă" : "oferte"}
+            {include ? "prețuri" : data.length === 1 ? "ofertă" : "oferte"}
             {demo ? " demo" : ""} · {shopCount} {shopCount === 1 ? "magazin" : "magazine"}
           </div>
+          {all.some((o) => o.observed) && (
+            <label className="price-mode">
+              <input
+                type="checkbox"
+                checked={include}
+                onChange={(e) => {
+                  setInclude(e.target.checked);
+                  select([]);
+                }}
+              />
+              Include și prețurile online observate azi
+            </label>
+          )}
         </div>
         <div className="search">
           <Search size={20} />
@@ -178,7 +197,7 @@ export default function Radar({ data, day, demo }: { data: Offer[]; day: string;
               </div>
               <div className="flex items-center gap-3">
                 <Brand store={o.store} />
-                <span className="discount">-{discount(o)}%</span>
+                {!o.observed && <span className="discount">-{discount(o)}%</span>}
               </div>
               <span className="hero-link">
                 <ArrowUpRight size={17} />
@@ -217,18 +236,20 @@ export default function Radar({ data, day, demo }: { data: Offer[]; day: string;
           <Shop size={16} />
           Toate magazinele
         </button>
-        {stores.map((store) => (
-          <button
-            key={store}
-            aria-pressed={shops.includes(store)}
-            onClick={() =>
-              select(shops.includes(store) ? shops.filter((x) => x !== store) : [...shops, store])
-            }
-          >
-            <Brand store={store} />
-            {shops.includes(store) && <Check size={14} />}
-          </button>
-        ))}
+        {stores
+          .filter((store) => data.some((o) => o.store === store))
+          .map((store) => (
+            <button
+              key={store}
+              aria-pressed={shops.includes(store)}
+              onClick={() =>
+                select(shops.includes(store) ? shops.filter((x) => x !== store) : [...shops, store])
+              }
+            >
+              <Brand store={store} />
+              {shops.includes(store) && <Check size={14} />}
+            </button>
+          ))}
       </div>
       {(category > 0 || shops.length > 0 || query) && (
         <div className="flex justify-between mb-4">
@@ -248,7 +269,7 @@ export default function Radar({ data, day, demo }: { data: Offer[]; day: string;
             />
             <div className="flex justify-between items-center">
               <Brand store={o.store} />
-              <span className="discount">-{discount(o)}%</span>
+              {o.observed ? <small>Online</small> : <span className="discount">-{discount(o)}%</span>}
             </div>
             <Product offer={o} />
             <h3>{o.name}</h3>
@@ -260,13 +281,13 @@ export default function Radar({ data, day, demo }: { data: Offer[]; day: string;
                 <strong>
                   {money(o.price)} <span>lei</span>
                 </strong>{" "}
-                <del>{money(o.regular)} lei</del>
+                {!o.observed && <del>{money(o.regular)} lei</del>}
               </div>
               <Add offer={o} />
             </div>
             <div className="expiry">
               <Clock3 size={14} />
-              {range(o.from, o.to)}
+              {o.observed ? "Observat pe " + shortDate(o.from) : range(o.from, o.to)}
               <span className="ml-auto flex gap-1 items-center">
                 <ChartNoAxesColumn size={15} />
                 Compară

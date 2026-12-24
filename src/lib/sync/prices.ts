@@ -1,5 +1,5 @@
-import { type Id, type Offer, shift } from "../catalog";
-import { unitPrice } from "../pricing";
+import { type Id, type Offer, ingredients, shift } from "../catalog";
+import { normalize, unitPrice } from "../pricing";
 import { iso, sha, type Catalog } from "./manifest";
 import { allowed } from "./http";
 import { normalizeItem } from "./vision";
@@ -18,18 +18,18 @@ const rules: [Id, RegExp][] = [
   ["oua_M", /\boua\b.*\bm\b/],
   ["branza_telemea", /\btelemea (?:maturata )?(?:din lapte |de )?(?:de )?vaca\b/],
   ["unt_82", /\bunt\b.*\b82\s*%/],
-  ["rosii", /\brosii (?:cherry )?(?:pe |cu |la )?ciorchine\b/],
+  ["rosii", /\brosii (?:(?:cherry|cocktail|strabena) )?(?:pe |cu |la )?ciorchine\b/],
   ["castraveti", /\bcastraveti cornichon\b/],
   ["cartofi", /\bcartofi albi\b/],
   ["ceapa", /\bceapa galbena\b/],
-  ["usturoi", /^usturoi(?: proaspat)?$/],
-  ["broccoli", /^broc{1,2}oli(?: proaspat)?(?: \d+\s*g)?$/],
+  ["usturoi", /^(?:eco )?usturoi(?: proaspat| solo| vrac| romania| curatat ambalat)?$/],
+  ["broccoli", /^(?:eco )?broc{1,2}oli(?: proaspat)?(?: \d+\s*g)?$/],
   ["ardei", /\bardei gras\b/],
   ["banane", /^(?:bio )?banane(?: bio)?$/],
   ["orez_basmati", /\borez basmati\b/],
   ["paste_penne", /\bpenne rigate\b/],
   ["ulei_floarea_soarelui", /\bulei (?:rafinat )?(?:de |din )?floarea[ -]soarelui\b/],
-  ["paine_integrala", /\bpaine integrala\b/],
+  ["paine_integrala", /\bpaine (?:eco )?(?:integrala|din grau integral)\b/],
   ["conserva_ton", /\bton\b.*\bin suc propriu\b/],
   ["fasole_rosie", /\bfasole rosie\b/],
   ["avocado", /\bavocado hass\b/],
@@ -38,6 +38,20 @@ const rules: [Id, RegExp][] = [
 ];
 export function identify(name: string) {
   const s = fold(name);
+  if (
+    /\b(?:kefir|chefir|sana|capra|oaie|miel|chiftele|gratar|salam|granola|salbatic|cu ciocolata|cu busuioc|cu piper|lupini|cu ierburi|dulci.acrisori|saramura de castraveti)\b/.test(
+      s,
+    )
+  )
+    return;
+  if (s.includes("fulgi") && /\b(?:paine|faina|musli|cu banane|cu mere)\b/.test(s)) return;
+  if (/\bcastraveti\b/.test(s) && /\b(?:saramura|borcan|muratur\w*|acrit\w*)\b/.test(s)) return;
+  if (
+    /\b(?:sunca|salam|pastrama|crenvursti|parizer|rulada|sandvis|sandwich|carnati|crocant\w*|burger\w*|pateu?|nuggets|preparat|amestec|piure|mix|pulbere|pudra|fulgi de cartofi|fasole rosie uscata|lapte condensat|tocata din piept|cu piept|cu ardei|cu fasole|cu fulgi|cu orez|cu ceapa|cu iaurt|cu ulei|cu carne|in ulei|m\s*[-/]\s*l|s\s*[-/]\s*m)\b/.test(
+      s,
+    )
+  )
+    return;
   if (
     /\b(?:porc|amestec|marinat\w*|afumat\w*|pane|snitel|aroma|sos|supa|crema|murati|otet|congelat\w*|chips\w*|desert|biscuiti|prajitur\w*|cu unt|cu smantana|cu lapte|cu telemea|lapte batut|lapte praf)\b/.test(
       s,
@@ -123,3 +137,45 @@ export function checked(c: Catalog, p: Price) {
   }
 }
 export type Verified = { data: Offer; confidence: number };
+
+// Never synthesize a crossed-out price, discount or promotion period for an
+// undated storefront listing. These rows only enter the optional recipe input.
+export type Observation = Pick<Price, "name" | "brand" | "size" | "price" | "page" | "unitLei"> & {
+  url: string;
+};
+export function observedPrice(c: Catalog, p: Observation, day: string): Offer | undefined {
+  const ingredient = identify(p.name),
+    parsed = pack(p.size);
+  if (!ingredient || !parsed || !allowed(c.store, p.url) || !Number.isInteger(p.page) || p.page < 1) return;
+  const price = Math.round(p.price * 100);
+  if (!Number.isSafeInteger(price) || price < 1 || price > 100000 || Math.abs(price - p.price * 100) > 1e-6)
+    return;
+  let amount;
+  try {
+    amount = normalize(parsed.pack_quantity, parsed.pack_unit);
+  } catch {
+    return;
+  }
+  if (amount.size > 50000 || amount.unit !== ingredients[ingredient].unit) return;
+  const data: Offer = {
+    id: sha(JSON.stringify([c.store, p.url, day, price, amount.size])),
+    name: p.name.slice(0, 120),
+    brand: p.brand?.slice(0, 70) ?? "",
+    ingredient,
+    size: amount.size,
+    price,
+    regular: price,
+    demo: false,
+    observed: true,
+    store: c.store,
+    from: day,
+    to: day,
+    source: { url: p.url, page: p.page, catalogHash: c.contentHash },
+  };
+  if (
+    p.unitLei !== undefined &&
+    (!Number.isFinite(p.unitLei) || Math.abs(unitPrice(data) - 100 * p.unitLei) > 1.01)
+  )
+    return;
+  return data;
+}

@@ -297,6 +297,77 @@ it("uses Mega Image's page footnote and separates fractional digits from the mai
   p.words.push(word("CARD CONNECT", 184, 431));
   expect(megaPage(c, p)).toEqual([]);
 });
+it("reads the side label on the overlapping Mega Image issue and excludes Connect and ambiguous cards", () => {
+  const c: Catalog = {
+    ...sample,
+    store: "Mega Image",
+    format: "mega",
+    validFrom: "2026-12-17",
+    validTo: "2026-12-27",
+    pdfUrl: "https://view.publitas.com/weekly.pdf",
+  };
+  const p = page(
+    [
+      word("OLYMPUS", 313, 610, 9),
+      word("IAURT CU SPECIFIC GRECESC,", 313, 620, 9),
+      word("10% GRĂSIME, 900G", 313, 630, 9),
+      word("-10", 437, 601, 28),
+      word("22,99", 407, 600),
+      word("20", 403, 639, 38),
+      word("69", 433, 626, 20),
+      word("22,99 LEI/KG", 421, 655, 8),
+      word("Prețuri valabile în perioada 17.12 – 27.12.2026", 53, 817, 7),
+    ],
+    18,
+  );
+  expect(megaPage(c, p)[0]?.data).toMatchObject({
+    ingredient: "iaurt_grecesc",
+    price: 2069,
+    regular: 2299,
+    size: 900,
+    to: "2026-12-27",
+  });
+  p.words.push(word("CARD CONNECT", 455, 640, 6));
+  expect(megaPage(c, p)).toEqual([]);
+  p.words.pop();
+  p.words[2].x += 8;
+  expect(megaPage(c, p)).toEqual([]);
+});
+it("checks previous magazine identity and dates before including an overlapping issue", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2026-12-24T05:00Z"));
+    const root = "https://revista.mega-image.ro/";
+    const pub = (id: number, groupId: number) =>
+      "var data = " +
+      JSON.stringify({
+        id,
+        groupId,
+        slug: "rev-nr-" + id + "-2026_e-comm",
+        cacheToken: "abc",
+        config: { downloadPdfUrl: "https://view.publitas.com/" + id + ".pdf" },
+      }) +
+      ";\n";
+    let group = 1;
+    const get: Load = async (s, url, signal) =>
+      loadText(
+        url === root
+          ? pub(51, 1)
+          : url.includes("spreads.json")
+            ? JSON.stringify([{ pages: [{ text: "Nr. 50 17.12 - 27.12.2026" }] }])
+            : pub(50, group),
+      )(s, url, signal);
+    const discover = () => official("Mega Image", root, get)!.discover(root, AbortSignal.timeout(1000));
+    expect((await discover()).map((c) => c.catalogId)).toEqual(["51", "50"]);
+    group = 2;
+    expect(await discover()).toHaveLength(1);
+    group = 1;
+    vi.setSystemTime(new Date("2026-12-27T22:00Z"));
+    expect(await discover()).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
 it("rejects incompatible variants, prices, units and sources", () => {
   for (const name of [
     "Telemea de oaie",

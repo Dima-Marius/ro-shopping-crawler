@@ -1,12 +1,12 @@
-import { eq, sql } from "drizzle-orm";
-import { active, ingredients, stores, today, zone, type Store } from "../catalog";
-import { db, archive, catalogs, feed, offers, row, runs, sources } from "../db";
+import { desc, eq, sql } from "drizzle-orm";
+import { active, ingredients, onlineStores, stores, today, zone, type Store, type Offer } from "../catalog";
+import { db, archive, catalogs, feed, offers, row, runs, sources, snapshots } from "../db";
 import { seedOffers } from "../seed";
 import { fetcher, sha, type Catalog, type CatalogFetcher } from "./discovery";
 import { load } from "./http";
 import { readPrices } from "./pdf-text";
 import { auchanPrices } from "./auchan";
-import { checked, type Verified } from "./prices";
+import { checked, observedPrice, type Verified } from "./prices";
 import { extract, normalizeItem, type Meter } from "./vision";
 
 function hourInBucharest(date: Date) {
@@ -17,10 +17,45 @@ export function scheduled(date: Date) {
   const hour = hourInBucharest(date);
   const groups: Record<number, Store[]> = {
     1: ["Lidl"],
-    3: ["Kaufland", "Penny", "Carrefour"],
+    3: ["Kaufland", "Penny", "Carrefour", "Froo"],
     4: ["Mega Image", "Profi", "Auchan"],
   };
-  return { cleanup: hour === 0, shops: hour === 7 ? (groups[day] ?? []) : [] };
+  return { cleanup: hour === 0, shops: hour === 7 ? [...(groups[day] ?? []), ...onlineStores] : [] };
+}
+export function discoveryTimeout(store: Store) {
+  return (onlineStores as readonly Store[]).includes(store) ? 60000 : 15000;
+}
+
+function refreshStorefront(c: Catalog, day: string) {
+  if (c.validFrom !== day || today() !== day) throw Error("Data importului s-a schimbat");
+  const data: Offer[] = [];
+  for (const p of c.prices ?? []) {
+    if (!p.from || !p.to) continue;
+    const offer = checked({ ...c, validFrom: p.from, validTo: p.to }, p)?.data;
+    if (offer && active(offer, day)) {
+      // An unrelated SKU changing in the same storefront should not change
+      // this product's identity in a saved shopping list.
+      offer.id = sha(JSON.stringify([c.store, p.url, offer.from, offer.to, offer.size, offer.price]));
+      data.push(offer);
+    }
+  }
+  for (const p of c.observations ?? []) {
+    const offer = observedPrice(c, p, day);
+    if (offer) data.push(offer);
+  }
+  if (!data.length) throw Error("Niciun preț online confirmat");
+  const record = { store: c.store, hash: sha(JSON.stringify(data)), data };
+  const changed = db()
+    .insert(snapshots)
+    .values(record)
+    .onConflictDoUpdate({
+      target: snapshots.store,
+      set: record,
+      setWhere: sql`${snapshots.hash} <> ${record.hash}`,
+    })
+    .run().changes;
+  const observed = data.filter((o) => o.observed).length;
+  return { changed, observed, deals: data.length - observed };
 }
 export function catalogKey(c: Catalog, simulate: boolean) {
   return [c.store, simulate ? "demo" : "live", c.contentHash].join(":");
@@ -72,7 +107,8 @@ export async function syncStore(store: Store, plugin?: CatalogFetcher) {
   let simulation = keyless;
   const meter: Meter = { usd: 0, calls: 0 };
   const day = today();
-  let published = 0,
+  let observed = 0,
+    published = 0,
     upcoming = 0;
   let items = 0,
     processed = 0,
@@ -81,7 +117,7 @@ export async function syncStore(store: Store, plugin?: CatalogFetcher) {
   const describe = (e: unknown) => (e instanceof Error ? e.message.slice(0, 200) : "Eroare necunoscută");
   try {
     const { url } = db().select().from(sources).where(eq(sources.store, store)).get()!;
-    const signal = AbortSignal.timeout(15000);
+    const signal = AbortSignal.timeout(discoveryTimeout(store));
     const reader = plugin ?? fetcher(store, url);
     simulation = keyless && !reader.liveOnly;
     const discovered = await reader.discover(url, signal);
@@ -90,9 +126,23 @@ export async function syncStore(store: Store, plugin?: CatalogFetcher) {
     );
     if (!current.length) throw Error("Niciun catalog alimentar detectat. Verifică sursa sau manifestul.");
     simulation = simulation && !current.some((c) => c.format);
-    const processing = AbortSignal.timeout(270000);
+    const processing = AbortSignal.timeout(285000 - discoveryTimeout(store));
     for (const c of current) {
       try {
+        if (c.format === "online") {
+          if (c.store !== store || simulation) throw Error("Magazin neconfirmat");
+          const batch = refreshStorefront(c, day);
+          log.push(
+            c.title + " · " + batch.deals + " reduceri · " + batch.observed + " prețuri observate azi",
+          );
+          if (batch.changed) {
+            processed++;
+            published += batch.deals;
+            observed += batch.observed;
+            items += batch.deals + batch.observed;
+          }
+          continue;
+        }
         if (keyless && !simulation && !c.format) throw Error("Nu există cititor local pentru acest catalog");
         // A hub may overwrite the same flipbook URLs each week.
         if (!simulation && c.pageImageUrls.length && (!c.validFrom || !c.validTo)) {
@@ -187,9 +237,11 @@ export async function syncStore(store: Store, plugin?: CatalogFetcher) {
         ? "Simulare"
         : published
           ? "OK"
-          : upcoming
-            ? "Programat"
-            : "Verificare"
+          : observed
+            ? "Prețuri online"
+            : upcoming
+              ? "Programat"
+              : "Verificare"
       : "Neschimbat";
   if (simulation && errors && !processed) {
     items = simulateItems(store).length;
@@ -199,7 +251,7 @@ export async function syncStore(store: Store, plugin?: CatalogFetcher) {
     log.unshift(
       "Fără cheie Vision. " + (items ? items + " produse simulate, nimic publicat." : "Nimic publicat."),
     );
-  else if (processed) log.unshift(published + " active azi, " + upcoming + " viitoare");
+  else if (processed && !observed) log.unshift(published + " active azi, " + upcoming + " viitoare");
   db()
     .insert(runs)
     .values({
@@ -228,7 +280,9 @@ export async function tick(date = new Date()) {
   if (hourInBucharest(date) === 7 && !process.env.GEMINI_API_KEY && !process.env.OPENAI_API_KEY) {
     const covered = new Set(feed({ allowDemo: false }).data.map((o) => o.store));
     for (const { store, url } of db().select().from(sources).all()) {
-      if (!shops.includes(store) && !covered.has(store) && fetcher(store, url).liveOnly) shops.push(store);
+      if (shops.includes(store) || !fetcher(store, url).liveOnly) continue;
+      const last = db().select().from(runs).where(eq(runs.store, store)).orderBy(desc(runs.id)).get();
+      if (!covered.has(store) || last?.status === "Parțial" || last?.status === "Eroare") shops.push(store);
     }
   }
   return { archived: cleanup ? archive() : 0, results: shops.length ? await syncAll(shops) : [] };
