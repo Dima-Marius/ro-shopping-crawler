@@ -1,0 +1,45 @@
+{
+  "name": "cosul-inteligent",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "seed": "tsx scripts/seed.ts",
+    "test": "vitest run",
+    "test:live": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx scripts/live.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/manrope": "^5.3.2",
+    "@napi-rs/canvas": "^1.2.1",
+    "better-sqlite3": "^12.11.1",
+    "drizzle-orm": "^0.45.4",
+    "lucide-react": "^1.96.0",
+    "next": "^16.5.3",
+    "node-cron": "^4.6.0",
+    "pdfjs-dist": "^6.5.438",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sharp": "^0.35.6",
+    "undici": "^7.30.5",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "prettier": "^3.10.3",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  }
+}
