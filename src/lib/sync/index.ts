@@ -1,16 +1,20 @@
 import { eq, sql } from "drizzle-orm";
-import { ingredients, stores, today, zone, type Store } from "../catalog";
-import { db, archive, catalogs, offers, row, runs, sources } from "../db";
+import { active, ingredients, stores, today, zone, type Store } from "../catalog";
+import { db, archive, catalogs, feed, offers, row, runs, sources } from "../db";
 import { seedOffers } from "../seed";
 import { fetcher, sha, type Catalog, type CatalogFetcher } from "./discovery";
 import { load } from "./http";
+import { readPrices } from "./pdf-text";
+import { auchanPrices } from "./auchan";
+import { checked, type Verified } from "./prices";
 import { extract, normalizeItem, type Meter } from "./vision";
 
+function hourInBucharest(date: Date) {
+  return Number(date.toLocaleTimeString("ro-RO", { timeZone: zone, hour: "2-digit", hourCycle: "h23" }));
+}
 export function scheduled(date: Date) {
   const day = new Date(today(date)).getUTCDay();
-  const hour = Number(
-    date.toLocaleTimeString("ro-RO", { timeZone: zone, hour: "2-digit", hourCycle: "h23" }),
-  );
+  const hour = hourInBucharest(date);
   const groups: Record<number, Store[]> = {
     1: ["Lidl"],
     3: ["Kaufland", "Penny", "Carrefour"],
@@ -41,6 +45,20 @@ function simulateItems(store: Store, c?: Catalog) {
       ),
     );
 }
+async function readCatalog(c: Catalog, simulation: boolean, meter: Meter, signal: AbortSignal) {
+  if (c.format === "structured") {
+    const output: Verified[] = [];
+    for (const p of c.prices ?? []) {
+      const offer = checked(c, p);
+      if (offer) output.push(offer);
+    }
+    return { output, rejected: (c.prices?.length ?? 0) - output.length };
+  }
+  if (c.format === "auchan") return auchanPrices(c, signal);
+  if (c.format) return readPrices(c, signal);
+  if (simulation) return { output: simulateItems(c.store, c), rejected: 0 };
+  return extract(c, meter, signal);
+}
 export async function syncStore(store: Store, plugin?: CatalogFetcher) {
   const now = Date.now(),
     until = now + 330000;
@@ -50,8 +68,12 @@ export async function syncStore(store: Store, plugin?: CatalogFetcher) {
     ).changes
   )
     return "În curs";
-  const simulation = !process.env.GEMINI_API_KEY && !process.env.OPENAI_API_KEY;
+  const keyless = !process.env.GEMINI_API_KEY && !process.env.OPENAI_API_KEY;
+  let simulation = keyless;
   const meter: Meter = { usd: 0, calls: 0 };
+  const day = today();
+  let published = 0,
+    upcoming = 0;
   let items = 0,
     processed = 0,
     errors = 0;
@@ -60,14 +82,18 @@ export async function syncStore(store: Store, plugin?: CatalogFetcher) {
   try {
     const { url } = db().select().from(sources).where(eq(sources.store, store)).get()!;
     const signal = AbortSignal.timeout(15000);
-    const discovered = await (plugin ?? fetcher(store, url)).discover(url, signal);
+    const reader = plugin ?? fetcher(store, url);
+    simulation = keyless && !reader.liveOnly;
+    const discovered = await reader.discover(url, signal);
     const current = discovered.filter(
       (c) => (!c.validTo || c.validTo >= today()) && !/non.food|scule|unelte|jucării|textile/i.test(c.title),
     );
     if (!current.length) throw Error("Niciun catalog alimentar detectat. Verifică sursa sau manifestul.");
+    simulation = simulation && !current.some((c) => c.format);
     const processing = AbortSignal.timeout(270000);
     for (const c of current) {
       try {
+        if (keyless && !simulation && !c.format) throw Error("Nu există cititor local pentru acest catalog");
         // A hub may overwrite the same flipbook URLs each week.
         if (!simulation && c.pageImageUrls.length && (!c.validFrom || !c.validTo)) {
           const cover = await load(
@@ -77,7 +103,7 @@ export async function syncStore(store: Store, plugin?: CatalogFetcher) {
           );
           c.contentHash = sha(c.contentHash + sha(cover.bytes));
         }
-        if (!simulation && !c.pageImageUrls.length && c.pdfUrl && !c.pdf) {
+        if (!simulation && !c.format && !c.pageImageUrls.length && c.pdfUrl && !c.pdf) {
           c.pdf = (
             await load(store, c.pdfUrl, AbortSignal.any([processing, AbortSignal.timeout(15000)]), 40_000_000)
           ).bytes;
@@ -88,14 +114,21 @@ export async function syncStore(store: Store, plugin?: CatalogFetcher) {
           log.push("Deja procesat · " + c.title);
           continue;
         }
-        const result = simulation
-          ? { output: simulateItems(store, c), rejected: 0 }
-          : await extract(c, meter, processing);
+        let result = await readCatalog(c, simulation, meter, processing);
+        if (!result.output.length && c.validFrom > day) {
+          log.push(c.title + " · catalog viitor, fără reduceri confirmate");
+          continue;
+        }
+        if (c.format && !result.output.length && !keyless && (c.pageImageUrls.length || c.pdf))
+          result = await extract(c, meter, processing);
+        if (!result.output.length) throw Error("Nicio reducere confirmată pentru ingredientele urmărite");
         if (c.validTo && c.validTo < today()) {
           log.push("Expirat · " + c.title);
           continue;
         }
-        let added = 0;
+        let added = 0,
+          live = 0,
+          future = 0;
         db().transaction((tx) => {
           tx.insert(catalogs)
             .values({
@@ -110,10 +143,20 @@ export async function syncStore(store: Store, plugin?: CatalogFetcher) {
             .run();
           if (!simulation)
             for (const { data, confidence } of result.output) {
-              added += tx.insert(offers).values(row(data, confidence)).onConflictDoNothing().run().changes;
+              if (data.demo || data.store !== store || !data.source?.url || !(data.source.page > 0))
+                throw Error("Ofertă fără sursă reală");
+              const record = row(data, confidence);
+              const changes = tx.insert(offers).values(record).onConflictDoNothing().run().changes;
+              added += changes;
+              if (record.status === "published") {
+                if (active(data, day)) live += changes;
+                if (data.from > day) future += changes;
+              }
             }
         });
         items += simulation ? result.output.length : added;
+        published += live;
+        upcoming += future;
         processed++;
         log.push(
           c.title +
@@ -142,7 +185,11 @@ export async function syncStore(store: Store, plugin?: CatalogFetcher) {
     : processed
       ? simulation
         ? "Simulare"
-        : "OK"
+        : published
+          ? "OK"
+          : upcoming
+            ? "Programat"
+            : "Verificare"
       : "Neschimbat";
   if (simulation && errors && !processed) {
     items = simulateItems(store).length;
@@ -152,6 +199,7 @@ export async function syncStore(store: Store, plugin?: CatalogFetcher) {
     log.unshift(
       "Fără cheie Vision. " + (items ? items + " produse simulate, nimic publicat." : "Nimic publicat."),
     );
+  else if (processed) log.unshift(published + " active azi, " + upcoming + " viitoare");
   db()
     .insert(runs)
     .values({
@@ -175,5 +223,13 @@ export async function syncAll(shops: readonly Store[] = stores) {
 }
 export async function tick(date = new Date()) {
   const { cleanup, shops } = scheduled(date);
+  // A missed release must not leave the chain empty for an entire week.
+  // Only retry the free official readers outside their scheduled weekday.
+  if (hourInBucharest(date) === 7 && !process.env.GEMINI_API_KEY && !process.env.OPENAI_API_KEY) {
+    const covered = new Set(feed({ allowDemo: false }).data.map((o) => o.store));
+    for (const { store, url } of db().select().from(sources).all()) {
+      if (!shops.includes(store) && !covered.has(store) && fetcher(store, url).liveOnly) shops.push(store);
+    }
+  }
   return { archived: cleanup ? archive() : 0, results: shops.length ? await syncAll(shops) : [] };
 }

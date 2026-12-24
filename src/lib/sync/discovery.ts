@@ -1,46 +1,14 @@
-import { createHash } from "node:crypto";
 import { today, type Store } from "../catalog";
 import { allowed, load, type Load } from "./http";
-
-export type Catalog = {
-  store: Store;
-  catalogId: string;
-  title: string;
-  validFrom: string;
-  validTo: string;
-  sourceUrl: string;
-  contentHash: string;
-  pageImageUrls: string[];
-  pdfUrl?: string;
-  pdf?: Buffer;
-  labels: string[];
-};
-export interface CatalogFetcher {
-  discover(url: string, signal: AbortSignal): Promise<Catalog[]>;
-}
-export function sha(data: string | Buffer) {
-  return createHash("sha256").update(data).digest("hex");
-}
+import { official } from "./retailers";
+import { type Catalog, type CatalogFetcher, iso, sha } from "./manifest";
+export { type Catalog, type CatalogFetcher, iso, sha } from "./manifest";
 type Obj = Record<string, unknown>;
 const object = (o: unknown): o is Obj => !!o && typeof o === "object" && !Array.isArray(o);
 function* walk(node: unknown, depth = 0): Generator<Obj> {
   if (depth > 12) return;
   if (object(node)) yield node;
   if (object(node) || Array.isArray(node)) for (const v of Object.values(node)) yield* walk(v, depth + 1);
-}
-export function iso(value: unknown) {
-  if (!value) return "";
-  if (typeof value === "number") return today(new Date(value < 1e12 ? value * 1000 : value));
-  const s = String(value);
-  const m = s.match(/^(\d{2})[./-](\d{2})[./-](\d{4})/);
-  const d = m ? m[3] + "-" + m[2] + "-" + m[1] : s.slice(0, 10);
-  if (
-    !/^\d{4}-\d{2}-\d{2}$/.test(d) ||
-    !Number.isFinite(Date.parse(d)) ||
-    new Date(d).toISOString().slice(0, 10) !== d
-  )
-    return "";
-  return d;
 }
 function links(store: Store, base: string) {
   return (v: unknown) => {
@@ -71,8 +39,8 @@ function parseManifest(store: Store, url: string, m: Obj, parent: Obj = {}): Cat
   }
   const pdfUrl = link(m.hiResPdfUrl ?? m.pdfUrl ?? m.pdf) || undefined;
   if (!pdfUrl && !pageImageUrls.length) return;
-  const validFrom = iso(m.offerStartDate ?? m.validFrom ?? m.startDate ?? parent.offerStartDate);
-  const validTo = iso(m.offerEndDate ?? m.validTo ?? m.endDate ?? parent.offerEndDate);
+  const validFrom = iso(m.offerStartDate ?? m.validFrom ?? parent.offerStartDate ?? m.startDate);
+  const validTo = iso(m.offerEndDate ?? m.validTo ?? parent.offerEndDate ?? m.endDate);
   const catalogId = String(m.flyerIdentifier ?? m.slug ?? m.id ?? parent.slug ?? pdfUrl ?? pageImageUrls[0]);
   const title = String(m.title ?? m.name ?? parent.title ?? "Catalog " + store).slice(0, 160);
   const contentHash = sha(
@@ -92,12 +60,27 @@ function parseManifest(store: Store, url: string, m: Obj, parent: Obj = {}): Cat
   };
 }
 export class LidlFetcher implements CatalogFetcher {
+  readonly liveOnly = true;
   constructor(private get: Load = load) {}
   async discover(url: string, signal: AbortSignal) {
     const overview = JSON.parse((await this.get("Lidl", url, signal)).bytes.toString());
     const active = new Map<string, Obj>();
     for (const row of walk(overview)) {
-      const slug = row.slug ?? row.flyerIdentifier ?? row.flyer_identifier ?? row.identifier ?? row.flyerSlug;
+      // The public v4 overview provides flyerJson instead of a top-level slug.
+      // "current" describes publication, even for next week's prices.
+      const detail = links("Lidl", url)(row.flyerJson);
+      if (row.flyerJson && !detail) continue;
+      if (detail && !/s[ăa]pt[ăa]m[âa]nal/i.test(String(row.name))) continue;
+      if (
+        Array.isArray(row.regions) &&
+        row.regions.length &&
+        !row.regions.some((r) => object(r) && r.type === "national")
+      )
+        continue;
+      if (row.isActive === false || (row.offerEndDate && iso(row.offerEndDate) < today())) continue;
+      const slug =
+        (detail && new URL(detail).searchParams.get("flyer_identifier")) ||
+        (row.slug ?? row.flyerIdentifier ?? row.flyer_identifier ?? row.identifier ?? row.flyerSlug);
       if (
         typeof slug === "string" &&
         ["current", "upcoming", "future", "next"].includes(String(row.status).toLowerCase())
@@ -112,21 +95,35 @@ export class LidlFetcher implements CatalogFetcher {
           region_id: "0",
           region_code: "0",
         }).toString();
-        const json = JSON.parse((await this.get("Lidl", target.href, signal)).bytes.toString());
-        for (const node of walk(json)) {
-          const c = parseManifest("Lidl", target.href, node, parent);
-          if (c) return { ...c, catalogId: slug };
+        const detail = links("Lidl", url)(parent.flyerJson) || target.href;
+        const json = JSON.parse((await this.get("Lidl", detail, signal)).bytes.toString());
+        const node = json.flyer ?? json;
+        const c = parseManifest("Lidl", detail, node, parent);
+        if (!c || (node.id && parent.id && node.id !== parent.id)) throw Error("Catalog invalid · " + slug);
+        c.catalogId = slug;
+        if (c.pdfUrl) {
+          c.format = "lidl";
+          c.contentHash = sha(JSON.stringify([c.contentHash, c.pdfUrl, node.fileSize]));
         }
-        throw Error("Lipsesc paginile din " + slug);
+        return c;
       }),
     );
     const catalogs = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
-    if (!catalogs.length && results[0]?.status === "rejected") throw results[0].reason;
+    for (const [i, r] of results.entries()) {
+      if (
+        r.status === "rejected" &&
+        (!catalogs.length || iso([...active.values()][i].offerStartDate) <= today())
+      )
+        throw r.reason;
+    }
     return catalogs;
   }
 }
 // Read embedded JSON, direct assets and one level of same-registry flipbook manifests.
 export class RetailerHubAutoDiscovery implements CatalogFetcher {
+  get liveOnly() {
+    return this.store === "Profi";
+  }
   constructor(
     private store: Store,
     private get: Load = load,
@@ -146,6 +143,18 @@ export class RetailerHubAutoDiscovery implements CatalogFetcher {
         return;
       }
       const text = asset.bytes.toString();
+      if (store === "Profi" && !nested && /\/reviste-ro\/?$/.test(base)) {
+        const magazine = links(
+          store,
+          base,
+        )(text.match(/href=["']([^"']*\/revista\/revista-profi[^"']*)["']/i)?.[1]);
+        if (magazine) {
+          await inspect(magazine, true);
+          return;
+        }
+      }
+      if (store === "Profi" && /player\.flipsnack\.com/i.test(text) && !/\.pdf\b/i.test(text))
+        throw Error("Profi · vizualizator Flipsnack fără PDF public identificat");
       const json = (raw: string) => {
         let doc;
         try {
@@ -167,7 +176,10 @@ export class RetailerHubAutoDiscovery implements CatalogFetcher {
         const target = link(m[1]);
         if (!target) continue;
         const path = new URL(target).pathname;
-        if (/\.pdf$/i.test(path) && !/regulament|politica|termeni|concurs|retragere/i.test(path)) {
+        if (
+          /\.pdf$/i.test(path) &&
+          !/accessibility|accesibilitate|regulament|politica|termeni|concurs|retragere/i.test(path)
+        ) {
           if (![...found.values()].some((c) => c.pdfUrl === target))
             push(parseManifest(store, base, { pdfUrl: target, title: path.split("/").pop() }));
         } else if (/\.json$/i.test(path) && /manifest|catalog|flipbook|revista|flyer/i.test(path))
@@ -194,5 +206,5 @@ export class RetailerHubAutoDiscovery implements CatalogFetcher {
 export function fetcher(store: Store, url: string) {
   return store === "Lidl" && new URL(url).pathname.endsWith("/overview")
     ? new LidlFetcher()
-    : new RetailerHubAutoDiscovery(store);
+    : (official(store, url) ?? new RetailerHubAutoDiscovery(store));
 }

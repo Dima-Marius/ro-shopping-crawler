@@ -12,7 +12,7 @@ const defaults: Record<Store, string> = {
   Profi: "https://www.profi.ro/reviste-ro/",
   "Mega Image": "https://revista.mega-image.ro/",
   Carrefour: "https://carrefour.ro/cataloage",
-  Auchan: "https://www.auchan.ro/cataloage",
+  Auchan: "https://www.auchan.ro/cataloagele-auchan/catalog-auchan",
 };
 export const sources = sqliteTable("source", {
   store: text().$type<Store>().primaryKey(),
@@ -130,7 +130,7 @@ export function dashboard() {
       const success = db()
         .select()
         .from(runs)
-        .where(and(eq(runs.store, source.store), inArray(runs.status, ["OK", "Simulare", "Neschimbat"])))
+        .where(and(eq(runs.store, source.store), eq(runs.status, "OK")))
         .orderBy(desc(runs.id))
         .get();
       const windows = db()
@@ -149,7 +149,7 @@ export function dashboard() {
   return {
     info,
     review,
-    vision: process.env.GEMINI_API_KEY ? "Gemini" : process.env.OPENAI_API_KEY ? "OpenAI" : "Simulare",
+    vision: process.env.GEMINI_API_KEY ? "Gemini" : process.env.OPENAI_API_KEY ? "OpenAI" : "dezactivat",
     local: process.env.LOCAL_CRON !== "0" && !process.env.VERCEL,
     zone,
   };

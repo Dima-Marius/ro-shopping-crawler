@@ -126,10 +126,10 @@ export default function Controls({ info, review, vision, local }: Props) {
           Luni — Lidl · Miercuri — Kaufland, Penny, Carrefour · Joi — Mega Image, Profi, Auchan. Arhivare
           zilnică la 00:00, ora României.
         </p>
-        {vision === "Simulare" && (
+        {vision === "dezactivat" && (
           <p className="mt-2">
-            Fără cheie API, descoperirea este reală. Extracția folosește produse demo. Dacă sursa e
-            indisponibilă, testul local nu publică nimic și nu marchează catalogul ca sincronizat.
+            Importul folosește datele publice și textul din cataloage. Ofertele viitoare apar la data de
+            început. Simulările nu se publică.
           </p>
         )}
         <div className="green mt-2" role="status">

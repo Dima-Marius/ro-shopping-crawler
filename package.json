@@ -10,6 +10,7 @@
     "build": "next build",
     "start": "next start",
     "seed": "tsx scripts/seed.ts",
+    "sync": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx scripts/sync.ts",
     "test": "vitest run",
     "test:live": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx scripts/live.ts",
     "typecheck": "tsc --noEmit"

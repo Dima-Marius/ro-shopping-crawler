@@ -2,7 +2,7 @@ import sharp from "sharp";
 import { z } from "zod";
 import { ids, ingredients, type Offer } from "../catalog";
 import { normalize } from "../pricing";
-import { iso, sha, type Catalog } from "./discovery";
+import { iso, sha, type Catalog } from "./manifest";
 import { load, postVision } from "./http";
 
 export const extraction = z.strictObject({
@@ -154,7 +154,12 @@ async function pages(c: Catalog, signal: AbortSignal) {
   if (!c.pdf) throw Error("Lipsește PDF");
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const { createCanvas } = await import("@napi-rs/canvas");
-  const task = getDocument({ data: Uint8Array.from(c.pdf), useSystemFonts: true, maxImageSize: 24000000 });
+  const task = getDocument({
+    data: Uint8Array.from(c.pdf),
+    useSystemFonts: true,
+    maxImageSize: 24000000,
+    wasmUrl: process.cwd().replaceAll("\\", "/") + "/node_modules/pdfjs-dist/wasm/",
+  });
   const doc = await task.promise;
   return {
     total: doc.numPages,

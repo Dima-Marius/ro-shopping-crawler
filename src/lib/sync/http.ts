@@ -5,10 +5,10 @@ const hosts: Record<Store, string[]> = {
   Lidl: ["leaflets.schwarz", "assets.schwarz", "lidl.ro", "lidlcdn.com"],
   Penny: ["penny.ro", "kc-usercontent.com", "kontent.ai"],
   Profi: ["profi.ro"],
-  "Mega Image": ["mega-image.ro"],
+  "Mega Image": ["mega-image.ro", "view.publitas.com"],
   Kaufland: ["kaufland.ro", "kaufland.com", "leaflets.schwarz"],
-  Carrefour: ["carrefour.ro"],
-  Auchan: ["auchan.ro"],
+  Carrefour: ["carrefour.ro", "view.publitas.com"],
+  Auchan: ["auchan.ro", "eu1.digital-catalogue.com"],
 };
 // Never trust a catalog, embed or redirect to select an arbitrary network target.
 export function allowed(store: Store, url: string) {
@@ -71,7 +71,9 @@ export const load: Load = async (store, url, signal, max = 8_000_000) => {
     }
     if (!response.ok || !response.body) {
       await response.body?.cancel();
-      throw Error("HTTP " + response.status + " · " + new URL(url).hostname);
+      const challenge =
+        response.headers.get("cf-mitigated") === "challenge" ? " · verificare interactivă" : "";
+      throw Error("HTTP " + response.status + " · " + new URL(url).hostname + challenge);
     }
     const chunks: Buffer[] = [];
     let length = 0;
