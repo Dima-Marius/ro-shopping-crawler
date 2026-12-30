@@ -34,12 +34,15 @@ function expectFeed(price?: number) {
   );
 }
 async function replay(issue: number) {
-  const url = hub + "rev-nr-" + issue + "-2026_e-comm/";
+  const slug = "rev-nr-" + issue + "-2026_e-comm/";
+  const publisher = "https://view.publitas.com/mega-image/";
   // Only pin the hub's redirect. Follow the actual publication, PDF and any
   // overlapping previous issue with the production reader and host checks.
-  const reader = official(store, hub, (s, u, signal, max) => load(s, u === hub ? url : u, signal, max))!;
+  const reader = official(store, hub, (s, u, signal, max) =>
+    load(s, u === hub || u === publisher ? u + slug : u, signal, max),
+  )!;
   const status = await syncStore(store, reader);
-  console.log(url, status);
+  console.log(slug, status);
   return status;
 }
 async function run() {

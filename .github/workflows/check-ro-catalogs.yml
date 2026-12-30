@@ -26,13 +26,24 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run typecheck
+      - run: npm run test:live -- Lidl Kaufland Penny Profi 'Mega Image' Carrefour Auchan
         if: "${{ !cancelled() }}"
-      - run: npm run test:live
+      - run: npm run test:rollover
         if: "${{ !cancelled() }}"
       - run: npm run build
         if: "${{ !cancelled() }}"
-      - name: Check repeat imports in a disposable SQLite database
+      - name: Verify the production routes
         if: "${{ !cancelled() }}"
         run: |
-          npm run sync -- Kaufland Penny 'Mega Image' Auchan
-          npm run sync -- Kaufland Penny 'Mega Image' Auchan
+          ./node_modules/.bin/next start -H 127.0.0.1 -p 3111 &
+          pid=$!
+          trap 'kill "$pid"' EXIT
+          for route in / /retete /retete/omleta /lista /admin/sync; do
+            curl -fsS --retry 4 --retry-connrefused --max-time 25 -o /dev/null -w "$route %{http_code}\n" "http://127.0.0.1:3111$route"
+          done
+      - name: Verify initial persistent import
+        if: "${{ !cancelled() }}"
+        run: npm run sync -- Kaufland Penny 'Mega Image' Auchan
+      - name: Verify repeat persistent import
+        if: "${{ !cancelled() }}"
+        run: npm run sync -- Kaufland Penny 'Mega Image' Auchan

@@ -481,6 +481,34 @@ it("checks previous magazine identity and dates before including an overlapping 
     vi.useRealTimers();
   }
 });
+it("checks the last printed Mega Image issue when weekly numbering resets in January", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2027-01-02T10:00:00Z"));
+    const root = "https://revista.mega-image.ro/";
+    const last = root + "rev-nr-51-2026_e-comm/";
+    const get: Load = async (s, url, signal) => {
+      if (url === last + "spreads.json?version=abc")
+        return loadText('[{"pages":[{"text":"Nr. 51 24.12.2026 - 03.01.2027"}]}]')(s, url, signal);
+      if (url !== root && url !== last) throw Error("HTTP 404");
+      const pub = {
+        id: url === root ? 101 : 51,
+        groupId: 33459,
+        slug: url === root ? "rev-nr-01-2027_e-comm" : "rev-nr-51-2026_e-comm",
+        cacheToken: "abc",
+        config: { downloadPdfUrl: url + "catalog.pdf" },
+      };
+      return loadText("var data = " + JSON.stringify(pub) + ";\n")(s, url, signal);
+    };
+    const discover = () => official("Mega Image", root, get)!.discover(root, AbortSignal.timeout(1000));
+    expect((await discover()).map((c) => c.catalogId)).toEqual(["101", "51"]);
+    vi.setSystemTime(new Date("2027-01-04T10:00:00Z"));
+    expect(await discover()).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("rejects incompatible variants, prices, units and sources", () => {
   for (const name of [
     "Telemea de oaie",

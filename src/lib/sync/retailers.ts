@@ -179,13 +179,18 @@ async function mega(get: Load, signal: AbortSignal) {
   // The hub switches covers while offers in the preceding issue can still
   // run through Sunday. Only request its PDF after checking the printed cover.
   const m = String(pub.slug).match(/^rev-nr-(\d{1,2})-(20\d\d)_e-comm$/);
-  if (m && Number(m[1]) > 1) {
-    const slug = "rev-nr-" + String(Number(m[1]) - 1).padStart(m[1].length, "0") + "-" + m[2] + "_e-comm";
+  if (!m || !pub.groupId) return found;
+  const number = Number(m[1]);
+  // The holiday edition can span two weeks. At the January reset, check
+  // only the final weekly numbers and verify the actual printed period.
+  const year = number === 1 ? Number(m[2]) - 1 : Number(m[2]);
+  const candidates = number === 1 ? [53, 52, 51] : [number - 1];
+  for (const n of candidates) {
+    const slug = "rev-nr-" + String(n).padStart(m[1].length, "0") + "-" + year + "_e-comm";
     const previous = root + slug + "/";
     try {
       const prior = publication(await getText(previous));
-      if (prior.slug !== slug || !pub.groupId || prior.groupId !== pub.groupId || !prior.cacheToken)
-        return found;
+      if (prior.slug !== slug || prior.groupId !== pub.groupId || !prior.cacheToken) continue;
       const spreads = JSON.parse(
         await getText(previous + "spreads.json?version=" + encodeURIComponent(prior.cacheToken)),
       );
@@ -195,10 +200,12 @@ async function mega(get: Load, signal: AbortSignal) {
         found.push({
           ...issue(prior, previous),
           ...dates,
-          title: "Revista Mega Image nr. " + (Number(m[1]) - 1),
+          title: "Revista Mega Image nr. " + n,
         });
+      if (dates) break;
     } catch {
-      // Older public issues are optional. The linked current issue remains mandatory.
+      // Older public issues are optional. Do not lose a valid current edition on timeout.
+      if (signal.aborted) break;
     }
   }
   return found;
