@@ -58,7 +58,7 @@ it("follows the advertised Freshful campaign pages and accepts only single-unit 
   const urls: string[] = [];
   const [c] = await freshful(base, async (url) => {
     urls.push(url);
-    if (url === base) return htmlFor({ promotions: [campaign, { ...campaign, code: "genius-deals" }] });
+    if (url === base) return htmlFor({ promotions: [campaign, { ...campaign, code: "geniusdealscw01_0227" }] });
     return url.endsWith("/p2") ? freshPage(2, [oats]) : freshPage(1, []);
   });
   expect(urls).toEqual([base, base + "/" + campaign.code, base + "/" + campaign.code + "/p2"]);

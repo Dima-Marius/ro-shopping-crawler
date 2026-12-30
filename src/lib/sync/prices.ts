@@ -13,7 +13,7 @@ const rules: [Id, RegExp][] = [
   ["piept_de_pui", /\bpiept (?:de )?pui\b/],
   ["pulpe_de_pui", /\bpulpe (?:superioare |inferioare |intregi )?(?:de )?pui\b/],
   ["carne_tocata", /\bcarne tocata (?:de )?vita\b/],
-  ["iaurt_grecesc", /\biaurt (?:cu specific |stil )?grecesc\b.*\b10\s*%/],
+  ["iaurt_grecesc", /\biaurt (?:cu specific |(?:in )?stil )?grecesc\b.*\b10\s*%/],
   ["lapte_3_5", /\blapte\b.*\b3[,.]5\s*%/],
   ["oua_M", /\boua\b.*\bm\b/],
   ["branza_telemea", /\btelemea (?:maturata )?(?:din lapte |de )?(?:de )?vaca\b/],

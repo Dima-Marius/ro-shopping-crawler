@@ -5,7 +5,7 @@ import { decimal, fold, validWindow } from "./prices";
 import { collect, onlineId, queries, splitPack, storefront, type Listing, type Text } from "./storefront";
 
 const campaign = z.object({
-  code: z.string().regex(/^[a-z0-9-]+$/),
+  code: z.string().regex(/^[a-z0-9_-]+$/),
   startsAt: z.string(),
   endsAt: z.string(),
 });

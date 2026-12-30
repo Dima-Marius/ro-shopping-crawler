@@ -1,7 +1,7 @@
 import { today, type Store } from "../catalog";
 import { allowed, load, type Load } from "./http";
 import { iso, printedRange, sha, type Catalog, type CatalogFetcher } from "./manifest";
-import { identify, validWindow, type Price } from "./prices";
+import { fold, identify, validWindow, type Price } from "./prices";
 import { discoverAuchan } from "./auchan";
 import { freshful } from "./freshful";
 import { sezamo } from "./sezamo";
@@ -135,24 +135,53 @@ function publication(html: string) {
   if (!match) throw Error("Lipsește publicația Publitas");
   return JSON.parse(match[1]);
 }
-async function mega(html: string, url: string, getText: (url: string) => Promise<string>) {
-  const pub = publication(html);
+const megaHub = "https://revista.mega-image.ro/";
+const megaPublisher = "https://view.publitas.com/mega-image/";
+
+async function mega(get: Load, signal: AbortSignal) {
+  // Both entry points publish the same magazine. Some networks can reach
+  // the public Publitas group but receive HTTP 403 on the custom domain.
+  let root = megaHub;
+  const asset = await get("Mega Image", root, signal).catch((error) => {
+    if (signal.aborted || !(error instanceof Error && /^HTTP 403\b/.test(error.message))) throw error;
+    root = megaPublisher;
+    return get("Mega Image", root, signal);
+  });
+  const pub = publication(asset.bytes.toString());
+  const getText = async (url: string) => (await get("Mega Image", url, signal)).bytes.toString();
   const issue = (p: ReturnType<typeof publication>, source: string) => {
     const pdfUrl = p.config?.downloadPdfUrl;
     if (!pdfUrl || !allowed("Mega Image", pdfUrl)) throw Error("Mega Image · lipsește PDF-ul oficial");
-    return catalog("Mega Image", source, "mega", {
+    if (root === megaPublisher) {
+      // The publisher hosts many unrelated retailers. Require this group's
+      // weekly edition and the exact group/issue pair on the PDF asset.
+      const pdf = new URL(pdfUrl);
+      if (
+        p.groupId !== 33459 ||
+        !Number.isSafeInteger(p.id) ||
+        !/^rev-nr-\d{1,2}-20\d\d_e-comm$/.test(p.slug) ||
+        pdf.origin !== "https://view.publitas.com" ||
+        !pdf.pathname.startsWith("/33459/" + p.id + "/pdfs/")
+      )
+        throw Error("Mega Image · identitatea publicației nu corespunde");
+    }
+    // Preserve the existing hash across both domains, including when a
+    // previously processed issue becomes the overlapping previous edition.
+    const canonical = source.replace(megaPublisher, megaHub);
+    const result = catalog("Mega Image", canonical, "mega", {
       catalogId: String(p.id),
       pdfUrl,
       title: "Revista Mega Image",
     });
+    return { ...result, sourceUrl: source };
   };
-  const found = [issue(pub, url)];
+  const found = [issue(pub, asset.url)];
   // The hub switches covers while offers in the preceding issue can still
   // run through Sunday. Only request its PDF after checking the printed cover.
   const m = String(pub.slug).match(/^rev-nr-(\d{1,2})-(20\d\d)_e-comm$/);
   if (m && Number(m[1]) > 1) {
     const slug = "rev-nr-" + String(Number(m[1]) - 1).padStart(m[1].length, "0") + "-" + m[2] + "_e-comm";
-    const previous = "https://revista.mega-image.ro/" + slug + "/";
+    const previous = root + slug + "/";
     try {
       const prior = publication(await getText(previous));
       if (prior.slug !== slug || !pub.groupId || prior.groupId !== pub.groupId || !prior.cacheToken)
@@ -206,12 +235,14 @@ async function carrefour(html: string, getText: (url: string) => Promise<string>
   if (!data) throw Error("Carrefour · registrul lipsește");
   const found: Catalog[] = [];
   for (const row of JSON.parse(data)) {
+    // Holiday Hyper issues can be named after the featured food category.
+    const title = fold(row.title ?? "");
     if (
       row.status !== 1 ||
       row.store_type_id !== 1 ||
       !row.regions?.includes("bucuresti") ||
-      !/\bfood\b|alimentar|săptămân|hipermarket/i.test(row.title) ||
-      /non.?food/i.test(row.title)
+      !/\bfood\b|alimentar|saptaman|hipermarket|\bhyper\b.*\b(?:peste|carne|lactate|legume|fructe)\b/.test(title) ||
+      /non.?food|jucarii|decoratiuni|electrocasnice|textile/.test(title)
     )
       continue;
     const validFrom = iso(row.start_date),
@@ -219,7 +250,13 @@ async function carrefour(html: string, getText: (url: string) => Promise<string>
     if (!validWindow({ validFrom, validTo }) || validTo < today() || found.length >= 3) continue;
     const url = row.catalog_link,
       pub = publication(await getText(url));
-    if (String(pub.id) !== String(row.id_publitas) || pub.numPages > 100)
+    if (
+      !row.id_publitas ||
+      String(pub.id) !== String(row.id_publitas) ||
+      !Number.isInteger(pub.numPages) ||
+      pub.numPages < 1 ||
+      pub.numPages > 100
+    )
       throw Error("Catalog Carrefour neconfirmat");
     const api = new URL("/" + pub.slug + "/spreads.json", url);
     api.searchParams.set("version", pub.cacheToken);
@@ -313,6 +350,7 @@ export function official(store: Store, url: string, get: Load = load): CatalogFe
       if (store === "Wolt") return wolt(base, getText);
       if (store === "Auchan online") return auchanOnline(base, getText);
       if (store === "Auchan") return discoverAuchan(getText);
+      if (store === "Mega Image") return mega(get, signal);
       const asset = await get(store, src, signal),
         html = asset.bytes.toString();
       switch (store) {
@@ -322,8 +360,6 @@ export function official(store: Store, url: string, get: Load = load): CatalogFe
           return penny(html, asset.url, getText);
         case "Kaufland":
           return kaufland(html, asset.url);
-        case "Mega Image":
-          return mega(html, asset.url, getText);
         case "Carrefour":
           return carrefour(html, getText);
         default:

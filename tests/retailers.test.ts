@@ -231,6 +231,48 @@ it("does not turn a legal or accessibility document into a grocery catalog", asy
     ),
   ).rejects.toThrow("Penny");
 });
+it("matches Penny's in-stil label without accepting a different fat percentage or a yogurt sauce", () => {
+  expect(identify("BONI DE TOT IAURT IN STIL GRECESC 10% GRAS")).toBe("iaurt_grecesc");
+  expect(identify("Iaurt în stil grecesc 2%")).toBeUndefined();
+  expect(identify("Sos cu iaurt în stil grecesc 10%")).toBeUndefined();
+});
+
+it("discovers seasonal Carrefour Hyper food issues only for Bucharest and verifies the publication", async () => {
+  const hub = "https://carrefour.ro/cataloage";
+  const issue = "https://cataloage.carrefour.ro/festiv/page/1";
+  const row = {
+    title: "HYPER 45 MR Festiv+Pește!",
+    status: 1,
+    store_type_id: 1,
+    regions: ["bucuresti"],
+    start_date: day,
+    end_date: shift(day, 6),
+    catalog_link: issue,
+    id_publitas: 42,
+  };
+  const registry = [
+    { ...row, store_type_id: 2 },
+    { ...row, regions: ["cluj"] },
+    { ...row, title: "HYPER 42 NONFOOD" },
+    { ...row, title: "HYPER 40A Special jucării!" },
+    row,
+  ];
+  let id = row.id_publitas;
+  const get: Load = async (s, url, signal) => {
+    const data =
+      url === hub
+        ? "app.allCatalogues = " + JSON.stringify(registry) + ";"
+        : url === issue
+          ? "var data = " + JSON.stringify({ id, slug: "festiv", cacheToken: "a", numPages: 1 }) + ";\n"
+          : JSON.stringify([{ pages: [{ number: 1, images: { at1600: "/page.jpg" }, text: "FRESH" }] }]);
+    return loadText(data)(s, url, signal);
+  };
+  const discover = () => official("Carrefour", hub, get)!.discover(hub, AbortSignal.timeout(1000));
+  expect(await discover()).toMatchObject([{ sourceUrl: issue, catalogId: "42", prices: [] }]);
+  id++;
+  await expect(discover()).rejects.toThrow("neconfirmat");
+});
+
 it("reads only contiguous, single-purchase Carrefour price blocks", () => {
   const block = "-15%\n39LEI99\n\n3399\nLEI\n\nTelemea de vacă în saramură,\nCarrefour Extra\n1 kg\n";
   expect(carrefourPage(block, 16)).toMatchObject([{ price: 33.99, regular: 39.99, page: 16, size: "1 kg" }]);
@@ -333,6 +375,35 @@ it("reads the side label on the overlapping Mega Image issue and excludes Connec
   p.words[2].x += 8;
   expect(megaPage(c, p)).toEqual([]);
 });
+it("recovers Mega Image through its public publisher without accepting another group or changing the hash", async () => {
+  const hub = "https://revista.mega-image.ro/";
+  const publisher = "https://view.publitas.com/mega-image/";
+  const slug = "rev-nr-51-2026_e-comm";
+  const pub = {
+    id: 3632708,
+    groupId: 33459,
+    slug,
+    config: { downloadPdfUrl: "https://view.publitas.com/33459/3632708/pdfs/issue.pdf" },
+  };
+  let blocked = false;
+  const get: Load = async (s, url, signal) => {
+    if (url !== hub && url !== publisher) throw Error("HTTP 404");
+    if (blocked && url === hub) throw Error("HTTP 403 · revista.mega-image.ro");
+    return loadText("var data = " + JSON.stringify(pub) + ";\n")(s, url + slug + "/", signal);
+  };
+  const discover = () => official("Mega Image", hub, get)!.discover(hub, AbortSignal.timeout(1000));
+  const [direct] = await discover();
+  blocked = true;
+  expect(await discover()).toMatchObject([
+    { sourceUrl: publisher + slug + "/", contentHash: direct.contentHash, format: "mega" },
+  ]);
+  pub.groupId++;
+  await expect(discover()).rejects.toThrow("identitatea");
+  pub.groupId--;
+  pub.id++;
+  await expect(discover()).rejects.toThrow("identitatea");
+});
+
 it("checks previous magazine identity and dates before including an overlapping issue", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   try {

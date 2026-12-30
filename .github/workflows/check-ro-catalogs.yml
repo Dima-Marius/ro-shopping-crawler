@@ -24,37 +24,9 @@ jobs:
         run: curl -fsSL --max-time 25 -o /dev/null -w 'Kaufland HTTP %{http_code}\n' https://www.kaufland.ro/cataloage-cu-reduceri.html
         continue-on-error: true
       - run: npm ci --no-audit --no-fund
-      - run: sudo apt-get -qq update && sudo apt-get install -y --no-install-recommends tesseract-ocr
-      - name: Check publisher data
-        run: |
-          node --import tsx <<'JS'
-          const {load}=require('./src/lib/sync/http.ts'); const {fetcher}=require('./src/lib/sync/discovery.ts'); const signal=AbortSignal.timeout(110000);const page=async(s,url)=>(await load(s,url,signal)).bytes.toString(); async function inspect(name,fn){try{await fn()}catch(e){console.log(name,e.message)}}; (async()=>{
-          
-          await inspect("Carrefour",async()=>{
-           const url='https://cataloage.carrefour.ro/hyper-45-mr-festiv-peste-28-12-2026-7-01-2027/page/1'
-           const h=await page("Carrefour",url);
-           const pub=JSON.parse(h.match(/\bvar data\s*=\s*(\{"id":.+\});\s*[\r\n]/)[1])
-           const api=new URL('/'+pub.slug+'/spreads.json',url);api.searchParams.set('version',pub.cacheToken)
-           const spreads=JSON.parse(await page("Carrefour",api.href))
-           const sharp=require('sharp'),{execFileSync}=require("node:child_process");
-           for(const spread of spreads)for(const p of spread.pages)if([3,10,13,18,23].includes(p.number)){
-            console.log('HYPER',p.number,p.images.at1600,Object.keys(p),JSON.stringify(p.number===3?p.text.slice(0,1220):p.text.slice(0,665)))
-            const {bytes}=await load("Carrefour",new URL(p.images.at1600,'https://view.publitas.com/').href,signal)
-            const {width,height}=await sharp(bytes).metadata()
-            let words=execFileSync('tesseract',['stdin','stdout','--psm','11','tsv'],{input:bytes}).toString().split('\n').map(l=>l.split('\t')).filter(w=>w[11]?.trim()).map(w=>[Number(w[6]),Number(w[7]),w[11]])
-            const target=words.filter(([x,y,t])=>/pulpe|fragedo|telemea|ulei|rio|ton$/i.test(t))
-            console.log('LABELS',p.number,width,height,JSON.stringify(words.filter(([x,y,t])=>target.some(([xx,yy])=>Math.abs(x-xx)<300&&Math.abs(y-yy)<185)).slice(0,65)))
-           }
-          })
-          await inspect('Lidl',async()=>{
-           const url='https://endpoints.leaflets.schwarz/v4/overview?client_locale=lidl/ro-RO'
-           const cats=await fetcher("Lidl",url).discover(url,signal)
-           console.log('Lidl',cats.map(c=>[c.title,c.validFrom,c.validTo,c.pdfUrl]))
-           const {readPrices}=require('./src/lib/sync/pdf-text.ts')
-           for(const cat of cats.filter(c=>c.validFrom>require('./src/lib/catalog.ts').today())){
-            const {output}=await readPrices(cat,signal);console.log('upcoming',cat.title,output.map(o=>[o.data.name,o.data.price,o.data.from]))
-           }
-          })
-          
-          })().catch(console.error)
-          JS
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run test:live -- Lidl Kaufland Penny Profi 'Mega Image' Carrefour Auchan
+        if: "${{ !cancelled() }}"
+      - run: npm run build
+        if: "${{ !cancelled() }}"

@@ -43,6 +43,10 @@ async function check(store: Store) {
     .sort((a, b) => Number(!!b.validFrom && !!b.validTo) - Number(!!a.validFrom && !!a.validTo));
   if (!candidates.length)
     throw Error(discovered.length ? "Niciun catalog alimentar curent" : "Niciun catalog detectat");
+  for (const c of candidates) {
+    const pages = c.pageImageUrls.length;
+    console.log(store, "· catalog detectat ·", c.title, pages ? pages + " pagini" : "", c.pdfUrl ?? c.sourceUrl);
+  }
   if (!provider && !candidates.some((c) => c.format)) {
     const c = candidates[0];
     const preview = await inspectPage(c, AbortSignal.timeout(15000));
@@ -55,6 +59,7 @@ async function check(store: Store) {
     (o) =>
       o.store === store &&
       o.demo === false &&
+      !o.observed &&
       active(o, day) &&
       o.source?.url &&
       Number.isInteger(o.source.page) &&
