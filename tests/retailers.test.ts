@@ -169,7 +169,7 @@ it("reads only the regular Kaufland weekly flyer and respects a page ending late
   p.words.push(word("Kaufland Card", 354, 300));
   expect(kauflandPage(catalogs[0], p)).toHaveLength(0);
 });
-it("reads Penny's visible Nuxt price references and rejects loyalty-only and multibuy deals", () => {
+function pennyFixture() {
   const values: unknown[] = [];
   function ref(v: unknown): number {
     const entry = Array.isArray(v)
@@ -206,14 +206,51 @@ it("reads Penny's visible Nuxt price references and rejects loyalty-only and mul
       },
     });
   }
-  const html =
+  return (
     '<li data-product-slug="weekly"><li data-product-slug="multi"><li data-product-slug="loyal"><script id="__NUXT_DATA__">' +
     JSON.stringify(values) +
-    "</script>";
+    "</script>"
+  );
+}
+
+it("reads Penny's visible Nuxt price references and rejects loyalty-only and multibuy deals", () => {
+  const html = pennyFixture();
   expect(pennyPage(html, "https://www.penny.ro/oferte", 1)).toMatchObject([
     { price: 5.29, regular: 6.09, from: day, size: "400 g" },
   ]);
 });
+it("keeps Penny national page numbers and fails discovery on an incomplete leaflet", async () => {
+  const hub = "https://www.penny.ro/oferte";
+  const category = "/categorie/oferte-saptamanale";
+  const national = "/categorie/oferte-pliant-national";
+  const leaflet = new URL(national, hub).href;
+  const pages = new Map([
+    [hub, `<a href="${category}"></a>`],
+    [new URL(category, hub).href, `<a href="${national}"></a>`],
+    [leaflet, `<a href="${national}?page=3"></a>` + pennyFixture()],
+    [leaflet + "?page=2", pennyFixture()],
+    [leaflet + "?page=3", pennyFixture()],
+  ]);
+  const get: Load = async (store, url, signal) => {
+    const html = pages.get(url);
+    if (!html) throw Error("missing page");
+    return loadText(html)(store, url, signal);
+  };
+  const discover = () => official("Penny", hub, get)!.discover(hub, AbortSignal.timeout(1000));
+  expect(await discover()).toMatchObject([
+    {
+      sourceUrl: leaflet,
+      prices: [
+        { page: 1, url: leaflet },
+        { page: 2, url: leaflet + "?page=2" },
+        { page: 3, url: leaflet + "?page=3" },
+      ],
+    },
+  ]);
+  pages.delete(leaflet + "?page=2");
+  await expect(discover()).rejects.toThrow("missing page");
+});
+
 it("does not turn a legal or accessibility document into a grocery catalog", async () => {
   const get = loadText(
     '<a href="/Accessibility_Statement_Blueprint%20ro.pdf"></a><a href="/Regulament.pdf"></a>',

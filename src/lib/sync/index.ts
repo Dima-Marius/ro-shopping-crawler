@@ -23,6 +23,8 @@ export function scheduled(date: Date) {
   return { cleanup: hour === 0, shops: hour === 7 ? [...(groups[day] ?? []), ...onlineStores] : [] };
 }
 export function discoveryTimeout(store: Store) {
+  // Penny reads the category and up to 20 national leaflet pages during discovery.
+  if (store === "Penny") return 45000;
   return (onlineStores as readonly Store[]).includes(store) ? 60000 : 15000;
 }
 
