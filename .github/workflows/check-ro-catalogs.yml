@@ -1,0 +1,36 @@
+name: Check Romanian catalogs
+on:
+  push:
+    branches: [codex/verify-ro-catalogs]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      LOCAL_CRON: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Check official source connectivity
+        run: curl -fsSL --max-time 25 -o /dev/null -w 'Kaufland HTTP %{http_code}\n' https://www.kaufland.ro/cataloage-cu-reduceri.html
+        continue-on-error: true
+      - run: npm ci --no-audit --no-fund
+      - name: Check project test guide
+        run: cat node_modules/next/dist/docs/01-app/02-guides/testing/vitest.md
+        continue-on-error: true
+      - run: npm run test:live
+      - if: "${{ !cancelled() }}"
+        run: npm test
+      - if: "${{ !cancelled() }}"
+        run: npm run typecheck
+      - if: "${{ !cancelled() }}"
+        run: npm run build
