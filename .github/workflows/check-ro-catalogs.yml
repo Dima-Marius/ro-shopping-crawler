@@ -24,55 +24,45 @@ jobs:
         run: curl -fsSL --max-time 25 -o /dev/null -w 'Kaufland HTTP %{http_code}\n' https://www.kaufland.ro/cataloage-cu-reduceri.html
         continue-on-error: true
       - run: npm ci --no-audit --no-fund
-      - name: Read installed Next.js guide
-        run: find node_modules/next/dist/docs -iname '*vitest*' -exec cat {} +
-      - run: sudo apt-get -qq update && sudo apt-get install -y --no-install-recommends poppler-utils
       - name: Check publisher data
         run: |
           node --import tsx <<'JS'
           const {load}=require('./src/lib/sync/http.ts'); const {fetcher}=require('./src/lib/sync/discovery.ts'); const signal=AbortSignal.timeout(110000);const page=async(s,url)=>(await load(s,url,signal)).bytes.toString(); async function inspect(name,fn){try{await fn()}catch(e){console.log(name,e.message)}}; (async()=>{
           
           await inspect("Carrefour",async()=>{
-           const h=await page("Carrefour","https://carrefour.ro/cataloage");
-           const rows=JSON.parse(h.match(/app\.allCatalogues\s*=\s*(\[.+?\]);/)[1]);
-           for(const r of rows) console.log('Carrefour', r.title,r.status,r.store_type_id,r.regions?.includes("bucuresti"),r.start_date,r.end_date,r.catalog_link,r.id_publitas);
-          })
-          await inspect('Profi',async()=>{
-           const h=await page('Profi','https://www.profi.ro/');
-           console.log('Profi',h.length,h.match(/.{0,50}roșii cherry ciorchine.{0,100}/i)?.[0])
-          })
-          for (let link of ['https://view.publitas.com/mega-image/','https://view.publitas.com/mega-image/rev-nr-51-2026_e-comm/','https://revista.mega-image.ro/rev-nr-51-2026_e-comm/']) await inspect('Mega Image',async()=>{
-           const a=await load('Mega Image',link,signal)
-           console.log('Mega Image',a.url,a.bytes.toString().match(/<title>.+?<\/title>/i)?.[0],a.bytes.toString().match(/"groupId":\s*\d+/)?.[0])
-          })
-          await inspect('Penny',async()=>{
-           const {official}=require('./src/lib/sync/retailers.ts');
-           const url='https://www.penny.ro/oferte'
-           const get=async(...args)=>{
-            const a=await load(...args),h=a.bytes.toString();
-            console.log('Penny',a.url,[...new Set([...h.matchAll(/href="(\/categorie\/[^"]+)"/g)].map(m=>m[1]))].slice(0,8),[...h.matchAll(/data-product-slug="([^"]+)"/g)].map(m=>m[1].replace(/-rr\d+$/,'')).join(', '));
-            return a
+           const url='https://cataloage.carrefour.ro/hyper-45-mr-festiv-peste-28-12-2026-7-01-2027/page/1'
+           const h=await page("Carrefour",url);
+           const pub=JSON.parse(h.match(/\bvar data\s*=\s*(\{"id":.+\});\s*[\r\n]/)[1])
+           const api=new URL('/'+pub.slug+'/spreads.json',url);api.searchParams.set('version',pub.cacheToken)
+           console.log('Carrefour',pub.id, pub.numPages,api.href)
+           const spreads=JSON.parse(await page("Carrefour",api.href))
+           const {carrefourPage}=require('./src/lib/sync/retailers.ts')
+           for(const spread of spreads)for(const p of spread.pages){
+            const txt=p.text??''
+            let items=carrefourPage(txt,p.number); if(items.length)console.log('VALID',items)
+            const m=txt.match(/piept (?:de )?pui|pulpe (?:\S+ )?(?:de )?pui|iaurt (?:\S+ ){0,2}grecesc|telemea (?:de )?vac|ouă (?:\S+ ){0,3}m\b|unt.{0,15}82%|roșii.{0,12}ciorchine|banane|ulei (?:de )?floarea|cartofi albi|smântână.{0,15}20%|lapte.{0,20}3[.,]5|basmati|castraveți|usturoi|carne tocată|avocado|penne|ardei gras|broccoli|fulgi de ovăz|ton în suc propriu/i)
+            if(m)console.log('HYPER',p.number,p.images.at1600,JSON.stringify(txt.slice(Math.max(0,m.index-140),m.index+110)))
            }
-           const r=await official('Penny',url,get).discover(url,signal);console.log(r[0].prices)
           })
-          const {execFileSync}=require("node:child_process");
-          function pdfLines(bytes,n){return execFileSync('pdftotext',['-layout','-f',''+n,'-l',''+n,'-','-'],{input:bytes}).toString().split('\n')}
-          for(let [s,url,nums] of [
-           ['Lidl','https://endpoints.leaflets.schwarz/v4/overview?client_locale=lidl/ro-RO',[]],
-           ['Kaufland','https://www.kaufland.ro/cataloage-cu-reduceri.html',[22,23,32,33,35]],
+          for (let [s,url,numbers] of [
+           ['Lidl','https://assets.leaflets.schwarz/leaflets/pdfs/01a298da-636d-7eaa-a586-396ea4835fe9/Catalogul-saptamanal-din-27-12-pana-in-03-01-00.pdf',[3,6,7,9,14]],
            ['Mega Image','https://view.publitas.com/33459/3632708/pdfs/45f836b8-5bc9-4c92-8fd6-7792c1329d6d.pdf',[19]]])await inspect(s,async()=>{
-           const day=require('./src/lib/catalog.ts').today()
-           const c=nums[0]===19?{pdfUrl:url}:(await fetcher(s,url).discover(url,signal)).find(o=>o.validFrom<=day&&o.validTo>=day)
-           console.log(s,c.pdfUrl,c.validFrom,c.validTo,c.pageImageUrls?.length)
-           const {bytes}=await load(s,c.pdfUrl,signal,160000000)
-           if(!nums.length){
-           const lines=execFileSync('pdftotext',['-layout','-','-'],{input:bytes}).toString().split('\f')
-           lines.forEach((v,i)=>{const a=v.split('\n').filter(l=>/pulpe|piept|lapte|banane|telemea|ouă|cartofi|ceapă|roșii|ardei|grecesc|carne tocată|smântână|avocado|usturoi|broccoli|ulei de floarea|penne|fulgi de ovăz|basmati|unt |ton în|fasole roșie|castraveți/i.test(l));if(a.length)console.log('LIDL',i+1,a.map(l=>l.trim().replace(/\s+/g,' ')).join('|').slice(0,260))})
-           } else for(let n of nums)console.log(s,n,pdfLines(bytes,n).filter(l=>/tel[eé]mea|président|16,79|20,99|47,97|valabile|28\.12|30\.12|03\.01|05\.01|^.*MONOR|lapte|ouă|grasime|grăsime|pui|14,79|12,99|7,79|9,99|5,99|7,49|25,99|29,99|30,99|35,89|28,99|33,09|FRAGEDO/i.test(l)).map(l=>l.trim().replace(/\s+/g,' ')).join(' | ').slice(0,790))
+           const {bytes}=await load(s,url,signal,160000000);
+           const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
+           const task=getDocument({data:new Uint8Array(bytes),useSystemFonts:true});const doc=await task.promise
+           for(let n of numbers){
+           const p=await doc.getPage(n);const {height}=p.getViewport({scale:1});const words=(await p.getTextContent()).items.filter(t=>t.str?.trim()).map(t=>[...([t.transform[4],height-t.transform[5],t.height,t.width].map(Math.round)),t.str.trim()])
+           const target=words.filter(([x,y,h,w,t])=>/piept de pui|pulpe de pui|cartofi pentru|castraveți|telemea de vacă/i.test(t))
+           console.log(s,n,JSON.stringify(words.filter(([x,y,h,w,t])=>y<85&&/\d\d\.\d\d/.test(t)||target.some(([xx,yy])=>Math.abs(x-xx)<(s==="Lidl"?130:110)&&Math.abs(y-yy)<190)).slice(0,68)))
+           }
+           await task.destroy()
           })
-          for(let n of [6,13,14,15])await inspect("Auchan",async()=>{
-           const data=JSON.parse(await page("Auchan","https://eu1.digital-catalogue.com/storage/auchan-romania-sa-bgmk/bic3b9ah7azgfil3syxfsw6zv3tkehcfjsrzj47j/common/data/"+String(n).padStart(4,'0')+".json"))
-           console.log('Auchan',n,data.words.map(w=>w.text).filter(s=>/VALABIL|16\.12|31\.12|LAPTE|TONELI|OUĂ|TELEMEA|UNT|PUI|PULPE|PIEPT|ZUZU|DELACO|82%|3.5%|^(\d{3,5}|\d{1,2}%)$/i.test(s)).join(' '))
+          await inspect('Mega Image',async()=>{
+           const u='https://view.publitas.com/mega-image/'
+           const html=await page('Mega Image',u)
+           const pub=JSON.parse(html.match(/\bvar data\s*=\s*(\{"id":.+\});\s*[\r\n]/)[1])
+           console.log('Mega',pub.id,pub.groupId,pub.slug,pub.config.downloadPdfUrl,pub.numPages,Object.keys(pub).filter(k=>/prev|next|group|other|related|catalog|publication/i.test(k)))
+           const spreads=await page('Mega Image',u+pub.slug+'/spreads.json?version='+encodeURIComponent(pub.cacheToken));console.log('Mega cover', JSON.parse(spreads)[0].pages[0].text.slice(0,120));
           })
           
           })().catch(console.error)
