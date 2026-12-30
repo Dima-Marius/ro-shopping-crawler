@@ -4,13 +4,17 @@ The priority is reliable, fully automated weekly grocery data for Bucharest. Pre
 
 Start with [AGENTS.md](AGENTS.md) and [README.md](README.md). Before editing code, read the relevant installed Next.js guide under `node_modules/next/dist/docs/`. Follow the project's upgrade reminders. The app uses Next.js 16 App Router, TypeScript, Tailwind, Drizzle and SQLite.
 
-## Last verified state
+## Catalog checks on 30 December 2026
+
+The [seven-store report](docs/catalogs-2026-12-30.md) links the official pages and records which stores had qualifying discounts. Rerun `npm run test:live -- Lidl Kaufland Penny Profi "Mega Image" Carrefour Auchan` to verify those seven sources independently of the online channels. Keep a catalog with no confirmed discounts out of the success count.
+
+## Previous coverage on 24 December 2026
 
 On **24 December 2026** the local run expanded the [initial report](docs/live-verification.md) from 19 to **38 verified, active discounts**. Coverage grew from 10/25 ingredients and 1/15 two-serving recipes to **16/25 and 3/15**. An additional 272 online prices observed that day brought the combined feed to **310 prices, 25/25 ingredients and 15/15 recipes**. Counts exclude demos and paid extraction. The production UI reproduced the CLI results, including the 50.96 lei discounts-only omelet and 30.86 lei estimate with observed prices.
 
 The [expanded report](docs/live-expansion.md) links the 19 additional discounts, all basket totals and rollover evidence. All 42 offline tests, type checking, production build and the three-issue Mega Image replay passed. Two on-disk syncs produced the same totals. All 11 contributing sources reported `Neschimbat` on the second run. Full live and persistent CLI commands exited 1 because five sources had no active verified discounts. Local network access worked. Check connectivity again in the deployment environment.
 
-## Retailer evidence and open issues
+## Retailer evidence and open issues on 24 December 2026
 
 The active column counts dated discounts only. The store registry includes distinct online channels. Recheck publications and stock before changing parsers.
 
@@ -70,7 +74,7 @@ Keep the Node server running with writable persistent SQLite storage. External s
 
 ## Next development priorities
 
-1. **Verify unattended operation.** Check actual cron logs across weekly releases with persistent storage. Watch for downtime, silent format changes and missing prior issues at year boundaries. The Mega Image previous-issue lookup currently stays within the publication year.
+1. **Verify unattended operation.** Check actual cron logs across weekly releases with persistent storage. Watch for downtime, silent format changes and missing prior issues at year boundaries. When issue 1 appears, the Mega Image reader checks the preceding year’s final issues (53, 52 and 51) and validates their printed dates.
 2. **Increase discount coverage.** The nine missing variants are cornichons, garlic, bell peppers, basmati rice, penne rigate, sunflower oil, wholemeal bread, tuna in its own juice and Hass avocado. Focus on reliable labels and dated campaigns. Keep price, quantity and eligibility checks strict.
 3. **Continue direct Profi discovery.** Use a public retailer or authorized publisher feed if one becomes available. Keep platform observations separate from in-store offers. Verify the next Froo fixed-price match against its actual printed terms.
 4. **Validate and publish.** Run the isolated live checks and persistent sync, including a repeat. Review per-store failures and verify the ingredient and recipe totals in both modes. Keep credentials, SQLite files, downloaded material and build artifacts out of Git.
