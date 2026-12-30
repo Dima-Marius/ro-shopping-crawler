@@ -34,35 +34,37 @@ jobs:
            const h=await page("Carrefour",url);
            const pub=JSON.parse(h.match(/\bvar data\s*=\s*(\{"id":.+\});\s*[\r\n]/)[1])
            const api=new URL('/'+pub.slug+'/spreads.json',url);api.searchParams.set('version',pub.cacheToken)
-           console.log('Carrefour',pub.id, pub.numPages,api.href)
+           console.log('Carrefour',pub.id, pub.numPages,pub.config.downloadPdfUrl)
            const spreads=JSON.parse(await page("Carrefour",api.href))
-           const {carrefourPage}=require('./src/lib/sync/retailers.ts')
+           const words=/piept|pulpe|iaurt|telemea|ouă|unt\b|roșii|banane|ulei|cartofi|smântână|lapte|basmati|castraveți|usturoi|carne tocată|avocado|penne|ardei gras|broccoli|fulgi de ovăz|ton |fasole roșie|ceapă|integrală/ig
            for(const spread of spreads)for(const p of spread.pages){
             const txt=p.text??''
-            let items=carrefourPage(txt,p.number); if(items.length)console.log('VALID',items)
-            const m=txt.match(/piept (?:de )?pui|pulpe (?:\S+ )?(?:de )?pui|iaurt (?:\S+ ){0,2}grecesc|telemea (?:de )?vac|ouă (?:\S+ ){0,3}m\b|unt.{0,15}82%|roșii.{0,12}ciorchine|banane|ulei (?:de )?floarea|cartofi albi|smântână.{0,15}20%|lapte.{0,20}3[.,]5|basmati|castraveți|usturoi|carne tocată|avocado|penne|ardei gras|broccoli|fulgi de ovăz|ton în suc propriu/i)
-            if(m)console.log('HYPER',p.number,p.images.at1600,JSON.stringify(txt.slice(Math.max(0,m.index-140),m.index+110)))
+            let products=[...txt.matchAll(words)].map(m=>txt.slice(m.index,m.index+50).replace(/\s+/g,' '))
+            if(products.length)console.log('HYPER',p.number,products.join(' | ').slice(0,420))
+           }
+           if(pub.config.downloadPdfUrl){
+            const {bytes}=await load("Carrefour",pub.config.downloadPdfUrl,signal,130000000)
+            const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
+            const task=getDocument({data:new Uint8Array(bytes),useSystemFonts:true});const doc=await task.promise
+            for(let n of [10,13]){
+             const p=await doc.getPage(n);const {height}=p.getViewport({scale:1});const tokens=(await p.getTextContent()).items.filter(t=>t.str?.trim()).map(t=>[...([t.transform[4],height-t.transform[5],t.height,t.width].map(Math.round)),t.str.trim()])
+             const target=tokens.filter(([x,y,h,w,t])=>/telemea de vacă/i.test(t))
+             console.log('HYPER',n,JSON.stringify(tokens.filter(([x,y,h,w,t])=>target.some(([xx,yy])=>Math.abs(x-xx)<165&&Math.abs(y-yy)<180)).slice(0,54)))
+            } await task.destroy()
            }
           })
-          for (let [s,url,numbers] of [
-           ['Lidl','https://assets.leaflets.schwarz/leaflets/pdfs/01a298da-636d-7eaa-a586-396ea4835fe9/Catalogul-saptamanal-din-27-12-pana-in-03-01-00.pdf',[3,6,7,9,14]],
-           ['Mega Image','https://view.publitas.com/33459/3632708/pdfs/45f836b8-5bc9-4c92-8fd6-7792c1329d6d.pdf',[19]]])await inspect(s,async()=>{
-           const {bytes}=await load(s,url,signal,160000000);
-           const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
-           const task=getDocument({data:new Uint8Array(bytes),useSystemFonts:true});const doc=await task.promise
-           for(let n of numbers){
-           const p=await doc.getPage(n);const {height}=p.getViewport({scale:1});const words=(await p.getTextContent()).items.filter(t=>t.str?.trim()).map(t=>[...([t.transform[4],height-t.transform[5],t.height,t.width].map(Math.round)),t.str.trim()])
-           const target=words.filter(([x,y,h,w,t])=>/piept de pui|pulpe de pui|cartofi pentru|castraveți|telemea de vacă/i.test(t))
-           console.log(s,n,JSON.stringify(words.filter(([x,y,h,w,t])=>y<85&&/\d\d\.\d\d/.test(t)||target.some(([xx,yy])=>Math.abs(x-xx)<(s==="Lidl"?130:110)&&Math.abs(y-yy)<190)).slice(0,68)))
-           }
-           await task.destroy()
+          await inspect('Lidl',async()=>{
+           const h=JSON.parse(await page('Lidl','https://endpoints.leaflets.schwarz/v4/overview?client_locale=lidl/ro-RO'))
+           for(let c of h.categories) for(let d of c.subcategories)for(let f of d.flyers)console.log('Lidl',f.name,f.title,f.status,f.offerStartDate,f.offerEndDate)
           })
-          await inspect('Mega Image',async()=>{
-           const u='https://view.publitas.com/mega-image/'
-           const html=await page('Mega Image',u)
-           const pub=JSON.parse(html.match(/\bvar data\s*=\s*(\{"id":.+\});\s*[\r\n]/)[1])
-           console.log('Mega',pub.id,pub.groupId,pub.slug,pub.config.downloadPdfUrl,pub.numPages,Object.keys(pub).filter(k=>/prev|next|group|other|related|catalog|publication/i.test(k)))
-           const spreads=await page('Mega Image',u+pub.slug+'/spreads.json?version='+encodeURIComponent(pub.cacheToken));console.log('Mega cover', JSON.parse(spreads)[0].pages[0].text.slice(0,120));
+          await inspect("Profi",async()=>{
+           const h=await page("Profi","https://www.profi.ro/revista/revista-profi-super/")
+           console.log('Profi',h.match(/<iframe[^>]+flipsnack[^>]+>/)?.[0])
+          })
+          await inspect('Freshful',async()=>{
+           const {queries}=require('./src/lib/sync/storefront.ts')
+           const data=queries(await page('Freshful','https://www.freshful.ro/oferte')).find(q=>q.queryKey[0]==='promotions').state.data
+           console.log("Campaign labels",data.map(o=>o.code).slice(0,20))
           })
           
           })().catch(console.error)
