@@ -273,6 +273,48 @@ it("discovers seasonal Carrefour Hyper food issues only for Bucharest and verifi
   await expect(discover()).rejects.toThrow("neconfirmat");
 });
 
+it("reads dated Profi highlights when the reader has no PDF, never filling gaps with demo rows", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2026-12-30T06:00:00Z"));
+    const home = "https://www.profi.ro/";
+    const hub = home + "reviste-ro/";
+    const label = "Promoție valabilă în perioada 26 - 31 Decembrie. În limita stocului disponibil.";
+    const slide = label + " <a>Roșii cherry ciorchine 300g</a> 14,99<sup>*</sup> 8 <span>99 lei</span> -40% ";
+    const weekly = "Oferte speciale valabile în perioada 26.12-03.01.2027";
+    const discover = (card: string, anchor = weekly) => {
+      const get: Load = async (s, url, signal) =>
+        loadText(
+          url === hub
+            ? '<iframe src="https://player.flipsnack.com/index.html"></iframe>'
+            : card + label + " alt produs " + anchor,
+        )(s, url, signal);
+      return new RetailerHubAutoDiscovery("Profi", get).discover(hub, AbortSignal.timeout(1000));
+    };
+    const [c] = await discover(slide);
+    expect(checked(c, c.prices![0])?.data).toMatchObject({
+      ingredient: "rosii",
+      from: "2026-12-26",
+      to: "2026-12-31",
+      price: 899,
+      regular: 1499,
+      size: 300,
+      source: { url: home, page: 1 },
+    });
+    for (const invalid of [
+      slide.replace("Roșii", "Cu card Roșii"),
+      slide.replace("14,99", ""),
+      slide.replace("31 Decembrie", "4 Ianuarie"),
+      "<script>" + slide + "</script>",
+    ])
+      await expect(discover(invalid)).rejects.toThrow("Flipsnack");
+    await expect(discover(slide, "")).rejects.toThrow("Flipsnack");
+    await expect(discover(slide, weekly + " " + weekly.replace("26.12", "25.12"))).rejects.toThrow("Flipsnack");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("reads only contiguous, single-purchase Carrefour price blocks", () => {
   const block = "-15%\n39LEI99\n\n3399\nLEI\n\nTelemea de vacă în saramură,\nCarrefour Extra\n1 kg\n";
   expect(carrefourPage(block, 16)).toMatchObject([{ price: 33.99, regular: 39.99, page: 16, size: "1 kg" }]);

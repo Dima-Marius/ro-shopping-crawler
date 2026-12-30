@@ -1,7 +1,7 @@
-import { today, type Store } from "../catalog";
+import { shift, today, type Store } from "../catalog";
 import { allowed, load, type Load } from "./http";
 import { iso, printedRange, sha, type Catalog, type CatalogFetcher } from "./manifest";
-import { fold, identify, validWindow, type Price } from "./prices";
+import { decimal, fold, identify, validWindow, type Price } from "./prices";
 import { discoverAuchan } from "./auchan";
 import { freshful } from "./freshful";
 import { sezamo } from "./sezamo";
@@ -284,6 +284,53 @@ async function carrefour(html: string, getText: (url: string) => Promise<string>
     );
   }
   return found;
+}
+
+// The magazine viewer may expose no downloadable catalog. Profi also
+// prints complete, individually dated price labels on its own homepage.
+export function profiHighlights(html: string, url: string) {
+  const text = html
+    .replace(/<!--[\s\S]*?-->|<(script|style|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<[^>]+>|&nbsp;|&#160;/gi, " ")
+    .replace(/&ndash;|&#8211;/gi, "-")
+    .replace(/\s+/g, " ");
+  // Each slide omits the year. Resolve it only inside the explicit weekly
+  // window on this same page, including offers spanning New Year.
+  const ranges = new Set(
+    [...text.matchAll(/Oferte speciale valabile în perioada (\d\d\.\d\d\s*[-–]\s*\d\d\.\d\d\.\d{4})/gi)]
+      .map((m) => m[1]),
+  );
+  if (ranges.size !== 1) return;
+  const window = printedRange([...ranges][0]);
+  if (!window || window.validFrom > today() || window.validTo < today()) return;
+  const dates = new Map<string, string>();
+  const month = new Intl.DateTimeFormat("ro-RO", { month: "long", timeZone: "UTC" });
+  for (let d = window.validFrom; d <= window.validTo; d = shift(d, 1))
+    dates.set(Number(d.slice(-2)) + " " + month.format(new Date(d)), d);
+
+  const prices: Price[] = [];
+  for (const card of text.split(/Promoție valabilă în perioada /i).slice(1)) {
+    const m = card.match(
+      /^(\d{1,2})(?: ([a-z]+))? [-–] (\d{1,2}) ([a-z]+)\. În limita stocului disponibil\. (.{2,100}?) (\d+(?:[.,]\d+)?\s*(?:kg|g|ml|l|buc)|\/kg) (\d{1,3},\d\d)\s*\*{1,2} (\d{1,3}) (\d\d) lei -(\d{1,2})\s*%\s*$/i,
+    );
+    if (!m || !identify(m[5]) || /card|app|cupon|cumpăr|al doilea|[+*%]/i.test(m[5])) continue;
+    const from = dates.get(Number(m[1]) + " " + (m[2] ?? m[4]).toLowerCase());
+    const to = dates.get(Number(m[3]) + " " + m[4].toLowerCase());
+    if (!from || !to || from > to) continue;
+    prices.push({
+      name: m[5],
+      size: m[6].toLowerCase() === "/kg" ? "per kg" : m[6],
+      regular: decimal(m[7]),
+      price: Number(m[8] + m[9]) / 100,
+      percent: Number(m[10]),
+      from,
+      to,
+      page: 1,
+      url,
+    });
+  }
+  if (prices.length)
+    return catalog("Profi", url, "structured", { ...window, prices, title: "Profi · promoții pe prima pagină" });
 }
 
 export function froo(html: string, url: string) {

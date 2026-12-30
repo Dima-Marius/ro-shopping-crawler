@@ -1,6 +1,6 @@
 import { today, type Store } from "../catalog";
 import { allowed, load, type Load } from "./http";
-import { official } from "./retailers";
+import { official, profiHighlights } from "./retailers";
 import { type Catalog, type CatalogFetcher, iso, sha } from "./manifest";
 export { type Catalog, type CatalogFetcher, iso, sha } from "./manifest";
 type Obj = Record<string, unknown>;
@@ -199,8 +199,25 @@ export class RetailerHubAutoDiscovery implements CatalogFetcher {
       }
       if (!nested) await Promise.allSettled([...embeds].slice(0, 3).map((u) => inspect(u, true)));
     }
-    await inspect(url);
-    return [...found.values()];
+    if (store !== "Profi" || !/^https:\/\/www\.profi\.ro\/reviste-ro\/?$/.test(url)) {
+      await inspect(url);
+      return [...found.values()];
+    }
+
+    let magazineError: unknown;
+    try {
+      await inspect(url);
+    } catch (error) {
+      if (signal.aborted) throw error;
+      magazineError = error;
+    }
+    if (found.size) return [...found.values()];
+    const home = "https://www.profi.ro/";
+    const asset = await get(store, home, signal);
+    const highlights = asset.url === home && profiHighlights(asset.bytes.toString(), home);
+    if (highlights) return [highlights];
+    if (magazineError) throw magazineError;
+    return [];
   }
 }
 export function fetcher(store: Store, url: string) {

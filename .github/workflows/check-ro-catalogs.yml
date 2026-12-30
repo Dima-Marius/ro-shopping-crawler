@@ -26,7 +26,13 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run typecheck
-      - run: npm run test:live -- Lidl Kaufland Penny Profi 'Mega Image' Carrefour Auchan
+        if: "${{ !cancelled() }}"
+      - run: npm run test:live
         if: "${{ !cancelled() }}"
       - run: npm run build
         if: "${{ !cancelled() }}"
+      - name: Check repeat imports in a disposable SQLite database
+        if: "${{ !cancelled() }}"
+        run: |
+          npm run sync -- Kaufland Penny 'Mega Image' Auchan
+          npm run sync -- Kaufland Penny 'Mega Image' Auchan
