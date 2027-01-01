@@ -105,6 +105,13 @@ async function readCatalog(c: Catalog, simulation: boolean, meter: Meter, signal
   if (c.format === "structured") {
     const output: Verified[] = [];
     let prices = c.prices ?? [];
+    if (c.store === "Penny" && c.pennyProducts?.length && c.pdfUrl) {
+      try {
+        prices = await (await import("./penny-image")).pennyImages(c, signal);
+      } catch (e) {
+        c.warning = "Penny · citire pliant incompletă · " + String(e).slice(0, 120);
+      }
+    }
     if (c.store === "Carrefour" && c.printedPages?.length) {
       try {
         prices = await (await import("./carrefour-image")).recover(c, signal);
@@ -164,7 +171,7 @@ export async function syncStore(store: Store, plugin?: CatalogFetcher) {
           }
           const batch = refreshStorefront(c, day);
           log.push(
-            c.title + " · " + batch.deals + " reduceri · " + batch.observed + " prețuri observate azi",
+            c.title + " · " + batch.deals + " oferte datate · " + batch.observed + " prețuri observate azi",
           );
           if (batch.changed) {
             processed++;

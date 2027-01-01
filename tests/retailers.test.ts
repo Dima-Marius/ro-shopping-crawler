@@ -461,6 +461,12 @@ it("only counts active sourced offers, even after errors, a future import and a 
   expect(await run(c)).toBe("OK");
   expect(await run(c)).toBe("Neschimbat");
   expect(feed().data).toMatchObject([{ demo: false, price: 529 }]);
+  await run({
+    ...c,
+    contentHash: sha("same price on the official PDF"),
+    prices: [{ ...c.prices![0], regular: 5.29, percent: 0, catalogPrice: true, url: "https://files.rewe.co.at/PennyIntLeaflet/RO/test.pdf" }],
+  });
+  expect(feed().data).toMatchObject([{ price: 529, regular: 609 }]);
   expect(
     await syncStore("Profi", {
       liveOnly: true,

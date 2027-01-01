@@ -1,3 +1,4 @@
+import { profi } from "./profi";
 import { today, type Store } from "../catalog";
 import { allowed, load, type Load } from "./http";
 import { iso, printedRange, sha, type Catalog, type CatalogFetcher } from "./manifest";
@@ -6,7 +7,7 @@ import { discoverAuchan } from "./auchan";
 import { freshful } from "./freshful";
 import { sezamo } from "./sezamo";
 import { bringo, wolt } from "./delivery";
-import { auchanOnline } from "./auchan-online";
+import { auchanOnline, auchanTopDeals } from "./auchan-online";
 
 function catalog(
   store: Store,
@@ -57,7 +58,12 @@ export function kaufland(html: string, url: string) {
 
 // Nuxt stores references as array indexes. Resolve only the required fields of
 // visible product tiles, never evaluate scripts or expand the entire graph.
-export function pennyPage(html: string, url: string, page: number) {
+export function pennyPage(
+  html: string,
+  url: string,
+  page: number,
+  labels: NonNullable<Catalog["pennyProducts"]> = [],
+) {
   const raw = html.match(/<script[^>]+id="__NUXT_DATA__"[^>]*>([\s\S]*?)<\/script>/)?.[1];
   if (!raw) throw Error("Penny · lipsesc datele produselor");
   const values: unknown[] = JSON.parse(raw);
@@ -71,6 +77,11 @@ export function pennyPage(html: string, url: string, page: number) {
     const slug = field(product, "slug"),
       name = field(product, "name");
     if (typeof slug !== "string" || !visible.has(slug) || typeof name !== "string") continue;
+    if (field(product, "published") === true && !field(product, "bundleInfo"))
+      labels.push({
+        name,
+        size: String(field(product, "amount")) + " " + String(field(product, "volumeLabelShort")),
+      });
     const price = field(product, "price"),
       regular = field(price, "regular");
     if (
@@ -106,6 +117,7 @@ export function pennyPage(html: string, url: string, page: number) {
 }
 
 async function penny(html: string, url: string, getText: (url: string) => Promise<string>) {
+  let weekly: { url: string; html: string } | undefined;
   let pages = [url],
     first = html;
   const categories = [...html.matchAll(/href="(\/categorie\/oferte-[^"?]+)"/gi)].map((m) => m[1]);
@@ -113,6 +125,7 @@ async function penny(html: string, url: string, getText: (url: string) => Promis
   if (category) {
     const root = new URL(category, url).href;
     const group = await getText(root);
+    weekly = { url: root, html: group };
     const national = group.match(/href="(\/categorie\/[^"?]+pliant-national[^"?]*)"/i)?.[1];
     if (national) {
       const base = new URL(national, url);
@@ -126,6 +139,7 @@ async function penny(html: string, url: string, getText: (url: string) => Promis
     }
   }
   const prices: Price[] = [];
+  const labels: NonNullable<Catalog["pennyProducts"]> = [];
   let incomplete = 0;
   for (const [i, page] of pages.entries()) {
     let content = i ? await getText(page) : first;
@@ -140,7 +154,64 @@ async function penny(html: string, url: string, getText: (url: string) => Promis
       content = await getText(!i && pages.length > 1 && retry === 0 ? page + "?page=1" : page);
     }
     if (!content.includes("validityStart")) incomplete++;
-    prices.push(...pennyPage(content, page, i + 1));
+    prices.push(...pennyPage(content, page, i + 1, labels));
+  }
+  // The parent weekly category has separate pagination and sometimes keeps
+  // prices when the national subcategory has only product names.
+  if (incomplete && weekly && labels.length) {
+    const path = new URL(weekly.url).pathname;
+    const numbers = [...weekly.html.matchAll(/href="([^"?]+)\?page=(\d+)"/g)]
+      .filter((m) => m[1] === path)
+      .map((m) => Number(m[2]));
+    const count = Math.max(1, ...numbers);
+    for (let n = 1; n <= Math.min(count, 20); n++) {
+      const target = n === 1 ? weekly.url : weekly.url + "?page=" + n;
+      try {
+        const content = n === 1 ? weekly.html : await getText(target);
+        if (!content.includes("validityStart")) continue;
+        for (const row of pennyPage(content, target, n)) {
+          if (
+            labels.some((l) => l.name === row.name && l.size === row.size) &&
+            !prices.some((p) => p.name === row.name && p.size === row.size)
+          )
+            prices.push(row);
+        }
+      } catch {
+        break;
+      }
+    }
+  }
+  if (incomplete && labels.length) {
+    try {
+      const hub = await getText("https://www.penny.ro/vezi-pliantele-saptamanii");
+      const cover = hub.match(
+        /Catalog Național ([\d. –-]+)<\/span>[^]{0,550}?href="(https:\/\/files\.rewe\.co\.at\/PennyIntLeaflet\/RO\/[\w-]+\/)"[^>]*aria-label="Catalog Național"/i,
+      );
+      const dates = cover && printedRange(cover[1]);
+      if (
+        cover &&
+        dates &&
+        dates.validFrom <= today() &&
+        dates.validTo >= today() &&
+        prices.every((p) => p.from === dates.validFrom && p.to === dates.validTo)
+      ) {
+        const manifest = JSON.parse(await getText(cover[2] + "files/assets/workspace.js"));
+        const pdf = manifest.downloads;
+        if (
+          pdf?.enabled === true &&
+          /^[\p{L}\d _.-]+\.pdf$/iu.test(pdf.url) &&
+          pdf.size > 0 &&
+          pdf.size < 75_000_000
+        ) {
+          const pdfUrl = cover[2] + "files/assets/common/downloads/" + encodeURIComponent(pdf.url);
+          return [
+            catalog("Penny", cover[2], "structured", { prices, ...dates, pdfUrl, pennyProducts: labels }),
+          ];
+        }
+      }
+    } catch {
+      /* Keep independently verified Nuxt records if the PDF is unavailable. */
+    }
   }
   if (!prices.length && first.includes("data-product-slug") && !first.includes("validityStart"))
     throw Error("Penny · lista publică nu conține perioadele promoțiilor");
@@ -356,6 +427,7 @@ export function froo(html: string, url: string) {
 }
 
 const hubs: Partial<Record<Store, RegExp>> = {
+  Profi: /^https:\/\/www\.profi\.ro\/reviste-ro\/?$/,
   Freshful: /^https:\/\/www\.freshful\.ro\/oferte\/?$/,
   Sezamo: /^https:\/\/www\.sezamo\.ro\/cautare\/?$/,
   Bringo: /^https:\/\/www\.bringo\.ro\/ro\/search\/carrefour_orhideea\/?$/,
@@ -375,12 +447,17 @@ export function official(store: Store, url: string, get: Load = load): CatalogFe
     async discover(src, signal) {
       const getText = async (u: string) => (await get(store, u, signal)).bytes.toString();
       const base = src.replace(/\/$/, "");
+      if (store === "Profi") return profi(getText);
       if (store === "Freshful") return freshful(base, getText);
       if (store === "Sezamo") return sezamo(base, getText);
       if (store === "Bringo") return bringo(base, getText);
       if (store === "Wolt") return wolt(base, getText);
       if (store === "Auchan online") return auchanOnline(base, getText);
-      if (store === "Auchan") return discoverAuchan(getText);
+      if (store === "Auchan") {
+        const issues = await discoverAuchan(getText).catch(() => []);
+        if (issues.some((c) => c.validFrom <= today() && c.validTo >= today())) return issues;
+        return [...issues, ...(await auchanTopDeals(getText))];
+      }
       const asset = await get(store, src, signal),
         html = asset.bytes.toString();
       switch (store) {

@@ -1,3 +1,5 @@
+import { today } from "../catalog";
+import { printedRange } from "./manifest";
 import { normalize } from "../pricing";
 import { z } from "zod";
 import { pack, decimal, fold, type Observation } from "./prices";
@@ -123,17 +125,24 @@ const promotion = z.object({
     }),
   ]),
 });
-export function auchanPromotions(batch: unknown[], page: number) {
+export function auchanPromotions(batch: unknown[], page: number, catalogCluster?: string) {
+  const schema = catalogCluster
+    ? promotion.extend({ productClusters: z.record(z.string(), z.string()) })
+    : promotion;
   const rows: Observation[] = [];
   for (const entry of batch) {
-    const result = promotion.safeParse(entry);
+    const result = schema.safeParse(entry);
     if (!result.success) continue;
     const p = result.data,
       i = p.items[0],
       o = i.sellers[0].commertialOffer;
     if (
       o.Price !== o.PriceWithoutDiscount ||
-      o.Price >= o.ListPrice ||
+      (catalogCluster
+        ? !/^Catalog Auchan(?: \d+)? - Oferte$/i.test(
+            (p.productClusters as Record<string, string>)[catalogCluster] ?? "",
+          ) || o.Price > o.ListPrice
+        : o.Price >= o.ListPrice) ||
       p.categories.some((c) => /\/tutun\//i.test(c))
     )
       continue;
@@ -175,4 +184,61 @@ export function auchanPromotions(batch: unknown[], page: number) {
     });
   }
   return rows;
+}
+
+// The storefront can switch to a new national edition before the embedded
+// flipbook. Bind the dates to the specific Top Deals link, never /promotii.
+export function campaignWindow(html: string) {
+  const banner = html.match(
+    /Ofertă valabilă în perioada\s+(\d{1,2})\s*[-–]\s*(\d{1,2})\s+(\p{L}+)\s+(20\d\d),[^<]*<\/div>\s*<\/div>\s*<a [^>]*href="\/catalog-auchan\/oferte-promo"/iu,
+  );
+  if (!banner) return;
+  const month =
+    "ianuarie februarie martie aprilie mai iunie iulie august septembrie octombrie noiembrie decembrie"
+      .split(" ")
+      .indexOf(banner[3].toLowerCase()) + 1;
+  const date = (day: string) => day.padStart(2, "0") + "." + String(month).padStart(2, "0") + "." + banner[4];
+  return printedRange(date(banner[1]) + " - " + date(banner[2]));
+}
+export async function auchanTopDeals(get: Text) {
+  const window = campaignWindow(await get("https://www.auchan.ro/"));
+  if (!window || window.validFrom > today() || window.validTo < today())
+    throw Error("Auchan · perioadă Top Deals neconfirmată");
+  const url = "https://www.auchan.ro/catalog-auchan/oferte-promo";
+  const page = await get(url);
+  const ids = new Set(
+    [...page.matchAll(/"mapField":"productClusterIds","queryField":"(\d+)"/g)].map((m) => m[1]),
+  );
+  if (ids.size !== 1 || !page.includes("Top Deals")) throw Error("Auchan · colecție neconfirmată");
+  const [cluster] = ids;
+  const rows = [];
+  for (let n = 0; n < 50; n++) {
+    const batch = z
+      .array(z.unknown())
+      .max(50)
+      .parse(
+        JSON.parse(
+          await get(
+            "https://www.auchan.ro/api/catalog_system/pub/products/search?fq=productClusterIds:" +
+              cluster +
+              "&_from=" +
+              n * 50 +
+              "&_to=" +
+              (n * 50 + 49),
+          ),
+        ),
+      );
+    for (const { markdown, ...p } of auchanPromotions(batch, n + 1, cluster)) {
+      if (!markdown) continue;
+      rows.push({
+        ...p,
+        ...markdown,
+        ...(p.price === markdown.regular ? { catalogPrice: true as const } : {}),
+        from: window.validFrom,
+        to: window.validTo,
+      });
+    }
+    if (batch.length < 50) return [storefront("Auchan", url, rows)];
+  }
+  throw Error("Auchan · colecție incompletă");
 }

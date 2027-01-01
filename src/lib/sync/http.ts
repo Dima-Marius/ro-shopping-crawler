@@ -3,8 +3,13 @@ import { type Store } from "../catalog";
 
 const hosts: Record<Store, string[]> = {
   Lidl: ["leaflets.schwarz", "assets.schwarz", "lidl.ro", "lidlcdn.com"],
-  Penny: ["penny.ro", "kc-usercontent.com", "kontent.ai"],
-  Profi: ["profi.ro"],
+  Penny: ["penny.ro", "files.rewe.co.at", "kc-usercontent.com", "kontent.ai"],
+  Profi: [
+    "profi.ro",
+    "player.flipsnack.com",
+    "content-private.flipsnack.com",
+    "d3u72tnj701eui.cloudfront.net",
+  ],
   "Mega Image": ["mega-image.ro", "view.publitas.com"],
   Kaufland: ["kaufland.ro", "kaufland.com", "leaflets.schwarz"],
   Carrefour: ["carrefour.ro", "view.publitas.com"],

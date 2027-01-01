@@ -146,7 +146,7 @@ export function normalizeItem(
 export function candidatePages(total: number, _labels: string[]) {
   return Array.from({ length: total }, (_, i) => i);
 }
-async function pages(c: Catalog, signal: AbortSignal) {
+export async function pages(c: Catalog, signal: AbortSignal, renderWidth?: number) {
   if (c.pageImageUrls.length)
     return {
       total: c.pageImageUrls.length,
@@ -171,15 +171,16 @@ async function pages(c: Catalog, signal: AbortSignal) {
       const page = await doc.getPage(i + 1);
       const { width, height } = page.getViewport({ scale: 1 });
       const viewport = page.getViewport({
-        scale: 1800 / Math.max(width, height),
+        scale: renderWidth ? renderWidth / width : 1800 / Math.max(width, height),
       });
+      if (viewport.width * viewport.height > 9000000) throw Error("Dimensiuni PDF invalide");
       const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
       await page.render({
         canvas: canvas as unknown as HTMLCanvasElement,
         viewport,
       }).promise;
       page.cleanup();
-      return canvas.toBuffer("image/jpeg", 90);
+      return renderWidth ? canvas.toBuffer("image/png") : canvas.toBuffer("image/jpeg", 90);
     },
   };
 }

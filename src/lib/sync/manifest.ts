@@ -17,6 +17,7 @@ export type Catalog = {
   format?: "lidl" | "kaufland" | "mega" | "structured" | "auchan" | "online";
   prices?: import("./prices").Price[];
   observations?: import("./prices").Observation[];
+  pennyProducts?: { name: string; size: string }[];
   printedPages?: { page: number; text: string }[];
   wordUrls?: string[];
 };

@@ -129,21 +129,30 @@ export function feed({ allowDemo = true, includeObserved = false } = {}) {
   const unique = new Map<string, Offer>();
   for (const o of data) {
     if (o.demo) continue;
+    // A Penny product can move between category pages or the PDF fallback.
+    const penny = o.store === "Penny";
     const key = JSON.stringify([
       o.store,
-      o.source?.url,
+      penny ? null : o.source?.url,
       o.brand,
       o.name.replace(/[, ]+$/, ""),
       offerUnit(o),
       o.size,
       o.price,
-      o.regular,
+      penny ? null : o.regular,
       o.from,
       o.to,
     ]);
-    if (o.unit || !unique.has(key)) unique.set(key, o);
+    const prior = unique.get(key);
+    if (penny && prior && prior.price < prior.regular && o.price === o.regular) continue;
+    if (o.unit || !prior) unique.set(key, o);
   }
-  const live = [...unique.values(), ...online];
+  // Top Deals may also be listed in the wider collection of undated markdowns.
+  const dated = new Set(online.filter((o) => o.store === "Auchan" && !o.observed).map((o) => o.source?.url));
+  const live = [
+    ...unique.values(),
+    ...online.filter((o) => o.store !== "Auchan online" || !dated.has(o.source?.url)),
+  ];
   if (live.length || !allowDemo) return { data: live, day, demo: false };
   if (shared.seedDay !== day) {
     seed(day);
