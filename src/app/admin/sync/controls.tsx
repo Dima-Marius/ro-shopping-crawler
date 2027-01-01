@@ -8,7 +8,11 @@ import { quantity } from "@/lib/pricing";
 import { sync, updateSource, reviewItem } from "./actions";
 type Props = ReturnType<typeof dashboard>;
 function timestamp(n: number) {
-  return new Date(n).toLocaleString("ro-RO", { timeZone: zone, dateStyle: "short", timeStyle: "short" });
+  return new Date(n).toLocaleString("ro-RO", {
+    timeZone: zone,
+    dateStyle: "short",
+    timeStyle: "short",
+  });
 }
 function Source({ source }: { source: Props["info"][number] }) {
   const [msg, set] = useState("");
@@ -25,7 +29,7 @@ function Source({ source }: { source: Props["info"][number] }) {
       </p>
       {(source.observed > 0 || source.discounts > 0) && (
         <p>
-          {source.discounts} reduceri active · {source.observed} prețuri online observate azi
+          {source.discounts} oferte active · {source.observed} prețuri online observate azi
         </p>
       )}
       {source.windows.length
@@ -79,8 +83,8 @@ function Source({ source }: { source: Props["info"][number] }) {
               {timestamp(h.time)} · {h.status}
             </strong>
             <p>
-              {h.items} produse{h.message.startsWith("Fără cheie") ? " simulate" : ""} · ~{h.cost.toFixed(4)}{" "}
-              USD
+              {h.items} produse
+              {h.message.startsWith("Fără cheie") ? " simulate" : ""} · ~{h.cost.toFixed(4)} USD
             </p>
             <p>{h.message}</p>
           </div>

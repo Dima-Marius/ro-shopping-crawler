@@ -44,7 +44,10 @@ async function check(store: Store) {
     console.log(store, c.title, c.validFrom || "?", c.validTo || "?", c.sourceUrl, preview);
     throw Error("Catalog accesibil. Extracția necesită o cheie Vision.");
   }
-  const status = await syncStore(store, { liveOnly: true, discover: async () => candidates });
+  const status = await syncStore(store, {
+    liveOnly: true,
+    discover: async () => candidates,
+  });
   const run = db().select().from(runs).where(eq(runs.store, store)).get();
   const prices = feed({ allowDemo: false }).data.filter(
     (o) =>
@@ -57,7 +60,7 @@ async function check(store: Store) {
       o.source.catalogHash &&
       Number.isFinite(unitPrice(o)) &&
       o.price > 0 &&
-      o.price < o.regular,
+      o.price <= o.regular,
   );
   const future = db()
     .select()
@@ -77,9 +80,10 @@ async function check(store: Store) {
       o.to,
       o.source!.url,
     );
-  const observed = feed({ allowDemo: false, includeObserved: true }).data.filter(
-    (o) => o.store === store && o.observed,
-  );
+  const observed = feed({
+    allowDemo: false,
+    includeObserved: true,
+  }).data.filter((o) => o.store === store && o.observed);
   if (observed.length)
     console.log(
       store,
@@ -90,16 +94,25 @@ async function check(store: Store) {
       money(observed[0].price),
       observed[0].source?.url,
     );
-  if (!prices.length || !["OK", "Parțial"].includes(status))
+  const discounts = prices.filter((o) => o.price < o.regular).length;
+  if (!discounts || !["OK", "Parțial"].includes(status))
     throw Error(status + " · " + prices.length + " oferte active cu sursă · " + (run?.message ?? ""));
-  console.log(store, prices.length, "oferte active. Verifică prețurile în catalog:");
+  console.log(
+    store,
+    prices.length,
+    "oferte active,",
+    discounts,
+    "reduceri și",
+    prices.length - discounts,
+    "prețuri de catalog.",
+  );
   console.table(
     prices.map((o) => ({
       marca: o.brand,
       produs: o.name,
       pachet: quantity(o, o.size),
       lei: money(o.price),
-      anterior: money(o.regular),
+      anterior: o.price < o.regular ? money(o.regular) : "—",
       unitate: money(unitPrice(o)) + " lei/" + priceUnit(o),
       deLa: o.from,
       panaLa: o.to,

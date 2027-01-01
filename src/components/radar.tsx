@@ -64,7 +64,8 @@ function Compare({ data, o, close }: { data: Offer[]; o: Offer; close: () => voi
         <Product offer={o} />
         <h2>{o.ingredient ? ingredients[o.ingredient].name : o.name}</h2>
         <p>
-          {new Set(items.map((x) => x.store)).size} magazine · Prețuri în lei/{priceUnit(o)}
+          {new Set(items.map((x) => x.store)).size} magazine · Prețuri în lei/
+          {priceUnit(o)}
         </p>
       </div>
       {items.map((x) => (
@@ -298,7 +299,7 @@ export default function Radar({ data: all, day, demo }: { data: Offer[]; day: st
             <div className="flex justify-between items-center">
               <Brand store={o.store} />
               {o.price === o.regular ? (
-                <small>Online</small>
+                <small>{o.observed ? "Online" : "Preț de catalog"}</small>
               ) : (
                 <span className="discount">-{discount(o)}%</span>
               )}

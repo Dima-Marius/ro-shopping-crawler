@@ -50,8 +50,8 @@ export function Meals({
           </p>
           {discounts && (
             <label className="price-mode">
-              <input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} /> Doar
-              reduceri cu perioadă confirmată
+              <input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} /> Doar oferte
+              cu perioadă confirmată
             </label>
           )}
           {discounts && !only && <p className="mt-1">Estimările includ și prețuri online observate azi.</p>}
@@ -222,7 +222,7 @@ export function Calculator({
             {data.some((o) => o.observed) && (
               <label className="price-mode">
                 <input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} /> Doar
-                reduceri cu perioadă confirmată
+                oferte cu perioadă confirmată
               </label>
             )}
           </div>

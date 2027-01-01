@@ -21,7 +21,7 @@ async function main() {
       status,
       "·",
       count,
-      "reduceri active în baza locală ·",
+      "oferte active în baza locală ·",
       info.find((s) => s.store === store)?.history[0]?.message ?? "",
     );
     if (!count || !["OK", "Neschimbat"].includes(status)) process.exitCode = 1;

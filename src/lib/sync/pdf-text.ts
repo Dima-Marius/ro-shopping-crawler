@@ -4,7 +4,12 @@ import { load } from "./http";
 import { checked, decimal, fold, pack, validWindow, type Verified } from "./prices";
 
 export type Word = { s: string; x: number; y: number; h: number; w: number };
-export type Page = { number: number; width: number; height: number; words: Word[] };
+export type Page = {
+  number: number;
+  width: number;
+  height: number;
+  words: Word[];
+};
 
 export function windowOnPage(c: Catalog, p: Page, facing?: Page): { from: string; to: string } | undefined {
   // Resolve short printed dates only inside the official interval, including New Year.
@@ -24,13 +29,40 @@ export function windowOnPage(c: Catalog, p: Page, facing?: Page): { from: string
   if (from && to && from <= to) return { from, to };
 }
 
+// Labelled multipacks are sold together. Compare the total, never the
+// individual portion, and retain the printed count in the product name.
+function lidlPack(s: string) {
+  const multi = s.match(/^(\d+) x (\d+(?:[.,]\d+)?)\s*(kg|g|ml|l)$/i);
+  if (multi) {
+    const total = Math.round(Number(multi[1]) * decimal(multi[2]) * 1000) / 1000;
+    return { size: total + " " + multi[3], label: s };
+  }
+  if (/^1 (?:per\.|set(?:\.|, .+| \/ .+)?)$/i.test(s)) return { size: "1 buc", label: s };
+  if (pack(s)) return { size: s, label: "" };
+}
+
 export function lidlPage(c: Catalog, p: Page, facing?: Page) {
   const output: Verified[] = [];
   const dates = windowOnPage(c, p, facing);
   if (!dates) return output;
-  // Lidl prints the price in large type, below the description and percentage.
-  // Require the small previous price, an explicit quantity and independent unit-price check.
-  for (const tag of p.words.filter((t) => t.h >= 35 && /^\d+,\d\d$/.test(t.s))) {
+  // The small pack line anchors a stack, either above the tag or immediately
+  // to its left. Do not collect arbitrary words in a large bounding box.
+  const sizes = p.words.filter((w) => w.h >= 7 && w.h <= 12 && lidlPack(w.s));
+  for (const tag of p.words.filter((t) => t.h >= 35 && /^\d+,\d\d\*?$/.test(t.s))) {
+    if (tag.s.endsWith("*") && p.words.some((w) => /valabilă doar/i.test(w.s))) continue;
+    // The cover can split into shorter sales below the main banner.
+    if (
+      p.words.some(
+        (w) =>
+          w.h >= 9 &&
+          w.y > p.height * 0.19 &&
+          w.y < tag.y &&
+          w.x <= tag.x &&
+          /\d\d\.\d\d.*până/i.test(w.s) &&
+          !w.s.includes(dates.to.slice(8) + "." + dates.to.slice(5, 7)),
+      )
+    )
+      continue;
     const near = p.words.filter(
       (t) =>
         t.x >= tag.x - 0.18 * tag.h &&
@@ -38,35 +70,88 @@ export function lidlPage(c: Catalog, p: Page, facing?: Page) {
         t.y >= tag.y - tag.h * 2.15 &&
         t.y <= tag.y + tag.h * 0.15,
     );
-    if (near.some((t) => /plus|cupon|puncte|card|bucati la|activare/i.test(fold(t.s)))) continue;
+    if (
+      near.some((t) =>
+        /plus|cupon|puncte|card|bucati la|activare|\d\s*\+\s*\d|cumperi|doar\b/i.test(fold(t.s)),
+      )
+    )
+      continue;
     const discounts = near.filter((t) => /^-\d{1,2}%$/.test(t.s) && Math.abs(t.x - tag.x) < tag.h * 0.25);
     const regular = near.filter(
       (t) => t.h < tag.h * 0.45 && t.x > tag.x + tag.w * 0.45 && /^\d+,\d\d$/.test(t.s),
     );
-    if (discounts.length !== 1 || regular.length !== 1) continue;
-    const lines = near
-      .filter((t) => Math.abs(t.x - tag.x) < tag.h * 0.23 && t.y < discounts[0].y && t.h < tag.h * 0.4)
-      .sort((a, b) => a.y - b.y);
-    const sizes = lines.filter((t) => pack(t.s));
-    const unit = lines
-      .map((t) => t.s.match(/^1\s*(?:kg|l)\s*=\s*(\d+,\d\d)\s*lei$/i))
-      .filter((m) => m !== null);
-    if (sizes.length !== 1 || unit.length > 1 || (!unit.length && !/^per /i.test(sizes[0].s))) continue;
-    const label = lines.filter((t) => t !== sizes[0] && !t.s.includes("=")).map((t) => t.s);
-    if (label.length === 1 && /^fructe de pădure$/i.test(label[0]) && /ml$/i.test(sizes[0].s)) continue;
-    const brand = label.length > 1 && /^[A-ZĂÎÂȘȚ -]{2,}$/.test(label[0]) ? label.shift() : undefined;
-    const offer = checked(c, {
-      name: label.join(" "),
-      brand,
-      size: sizes[0].s,
-      price: decimal(tag.s),
-      regular: decimal(regular[0].s),
-      percent: Number(discounts[0].s.slice(1, -1)),
-      unitLei: unit.length ? decimal(unit[0][1]) : undefined,
-      page: p.number,
-      ...dates,
-    });
-    if (offer) output.push(offer);
+    if (discounts.length !== regular.length || discounts.length > 1) continue;
+    const price = decimal(tag.s.replace("*", ""));
+    const matches: Verified[] = [];
+    for (const size of sizes) {
+      const dx = tag.x - size.x,
+        dy = tag.y - size.y;
+      const side = dx >= 33 && dx <= 125 && dy >= -3 && dy <= 14;
+      if (!side && !(Math.abs(dx) < tag.h * 0.23 && dy >= tag.h * 0.72 && dy <= tag.h * 1.8)) continue;
+      if (side && size.x + size.w > tag.x + 3) continue;
+      const column = p.words.filter((w) => Math.abs(w.x - size.x) < 6 && w.h >= 7 && w.h <= 13);
+      const rate = column.find(
+        (w) => w.y > size.y + 5 && w.y < size.y + 45 && w.y <= tag.y + 3 && w.s.includes("="),
+      );
+      const amount = lidlPack(size.s)!;
+      const isSet = /^1 (?:set|per\.)/.test(amount.label);
+      const unit = rate?.s.match(/^(1|100)\s*(kg|l|buc\.?|g|ml)\s*=\s*(\d+,\d\d)\s*lei$/i);
+      if (rate && !unit && !(isSet && /^1 (per\.|pereche|buc\.)\s*=/.test(rate.s))) continue;
+      if (!unit && !isSet && !/^per |^1\s*(?:kg|l|buc\.?)$/i.test(size.s)) continue;
+      const lines: string[] = [];
+      // Produce cards can print the quantity before the name.
+      const inverted = rate && rate.y - size.y > 18;
+      if (inverted)
+        lines.push(
+          ...column
+            .filter((w) => w.y > size.y && w.y < rate.y && w.h >= 9)
+            .sort((a, b) => a.y - b.y)
+            .map((w) => w.s),
+        );
+      let y = size.y;
+      for (const w of column.filter((w) => w.y < size.y - 3).sort((a, b) => b.y - a.y)) {
+        if (
+          inverted ||
+          y - w.y > (lines.length ? 14 : 23) ||
+          y - w.y < 5 ||
+          w.s.includes("=") ||
+          (pack(w.s) && !/^\d+ buc\.?$/i.test(w.s)) ||
+          /^\d+,\d\d$/.test(w.s)
+        )
+          break;
+        lines.unshift(w.s);
+        y = w.y;
+      }
+      if (!lines.length || /glazur[ăa]|^fructe de pădure$/i.test(lines.join(" "))) continue;
+      const drained = lines.at(-1)?.match(/^masă solidă: (\d+ g)$/i);
+      if (drained) {
+        if (!unit || unit[2].toLowerCase() !== "kg") continue;
+        lines.pop();
+        amount.size = drained[1];
+        amount.label = size.s + ", masă solidă " + drained[1];
+      }
+      if (!lines.length || /masă solidă/i.test(lines.join(" "))) continue;
+      const brand = lines.length > 1 && /^[A-ZĂÎÂȘȚ -]{2,}$/.test(lines[0]) ? lines.shift() : undefined;
+      const offer = checked(c, {
+        name: lines.join(" ") + (amount.label ? " (" + amount.label + ")" : ""),
+        brand,
+        size: amount.size,
+        skipRecipe: isSet || !!drained,
+        price,
+        ...(regular.length
+          ? {
+              regular: decimal(regular[0].s),
+              percent: Number(discounts[0].s.slice(1, -1)),
+            }
+          : { regular: price, percent: 0, catalogPrice: true }),
+        unitLei: unit ? decimal(unit[3]) * (unit[1] === "100" ? 10 : 1) : undefined,
+        rateUnit: unit ? (/^(g|kg)$/i.test(unit[2]) ? "kg" : /l$/i.test(unit[2]) ? "l" : "buc") : undefined,
+        page: p.number,
+        ...dates,
+      });
+      if (offer) matches.push(offer);
+    }
+    if (matches.length === 1) output.push(matches[0]);
   }
   return output;
 }
@@ -85,6 +170,19 @@ export function kauflandPage(c: Catalog, p: Page) {
     (dates.validFrom < c.validFrom || dates.validFrom > c.validTo || dates.validTo > shift(c.validTo, 7))
   )
     return output;
+  // Recognise this regional exception only when the entire footnote is
+  // present. An unrecognised asterisk may be a purchase condition.
+  const footer = fold(
+    p.words
+      .filter((w) => w.y > p.height * 0.95)
+      .map((w) => w.s)
+      .join(" "),
+  );
+  const local =
+    /\*\*oferta promotionala nu este disponibila in magazinele kaufland din moinesti,[^.]*nr\. 144, jud\. bacau, mosnita noua,[^.]*nr\. 24, jud\. timis si titu, str\. pictor nicolae grigorescu, nr\. 84, jud\. dambovita\./.test(
+      footer,
+    );
+  const amount = (s: string) => (local ? s.replace(/\*\*$/, "") : s);
   const source = dates ? { ...c, ...dates } : c;
   for (const tag of p.words.filter((w) => w.h >= 18 && /^\d+,\d\d$/.test(w.s))) {
     const h = tag.h;
@@ -105,7 +203,7 @@ export function kauflandPage(c: Catalog, p: Page) {
     const sizes = p.words.filter(
       (w) =>
         w.h <= 11 &&
-        (w.s === "kg" || pack(w.s)) &&
+        (amount(w.s) === "kg" || pack(amount(w.s))) &&
         ((w.x < tag.x - 32 && w.x >= tag.x - 125 && Math.abs(w.y - tag.y) < 11) ||
           (Math.abs(w.x - tag.x) < 24 && w.y > tag.y - 108 && w.y < tag.y - 45)),
     );
@@ -147,7 +245,7 @@ export function kauflandPage(c: Catalog, p: Page) {
       price: decimal(tag.s),
       regular: decimal(old[0].s),
       percent: Number(pct[1]),
-      size: size.s === "kg" ? "per kg" : size.s,
+      size: amount(size.s) === "kg" ? "per kg" : amount(size.s),
     });
     if (offer) output.push(offer);
   }
@@ -185,10 +283,13 @@ export function megaPage(c: Catalog, p: Page) {
         .sort((a, b) => a.y - b.y);
       if (label.length !== 3) continue;
     }
+    const rightAligned = label.every((w) => Math.abs(w.x + w.w - label[0].x - label[0].w) < 3);
     if (
       label.length < 2 ||
       label.some(
-        (w, i) => Math.abs(w.x - label[0].x) > 3 || (i > 0 && Math.abs(w.y - label[i - 1].y - 10) > 2),
+        (w, i) =>
+          (!rightAligned && Math.abs(w.x - label[0].x) > 3) ||
+          (i > 0 && Math.abs(w.y - label[i - 1].y - 10) > 2),
       )
     )
       continue;

@@ -23,7 +23,11 @@ const food = z.strictObject({ food: z.array(z.boolean()) });
 const windowSchema = z.strictObject({ from: z.string(), to: z.string() });
 export type Meter = { usd: number; calls: number };
 type ModelResponse = {
-  usageMetadata?: { promptTokenCount: number; candidatesTokenCount: number; thoughtsTokenCount?: number };
+  usageMetadata?: {
+    promptTokenCount: number;
+    candidatesTokenCount: number;
+    thoughtsTokenCount?: number;
+  };
   usage?: { prompt_tokens: number; completion_tokens: number };
   candidates?: { content: { parts: { text: string }[] } }[];
   choices?: { message: { content: string } }[];
@@ -50,7 +54,9 @@ async function ask<T extends z.ZodType>(
             {
               parts: [
                 { text: prompt },
-                ...data.map((data) => ({ inlineData: { mimeType: "image/jpeg", data } })),
+                ...data.map((data) => ({
+                  inlineData: { mimeType: "image/jpeg", data },
+                })),
               ],
             },
           ],
@@ -103,6 +109,7 @@ async function ask<T extends z.ZodType>(
 export function normalizeItem(
   x: z.infer<typeof extraction>,
   c: Pick<Catalog, "store" | "validFrom" | "validTo" | "contentHash">,
+  catalogPrice = false,
 ) {
   const id = x.canonical_ingredient_id;
   const { unit, size } = normalize(x.pack_quantity, x.pack_unit);
@@ -112,7 +119,7 @@ export function normalizeItem(
     (id && unit !== ingredients[id].unit) ||
     size > 50000 ||
     price <= 0 ||
-    price >= regular ||
+    (catalogPrice ? price !== regular || x.discount_pct !== 0 : price >= regular) ||
     regular > 100000 ||
     !x.raw_name.trim() ||
     x.confidence_score < 0 ||
@@ -163,9 +170,14 @@ async function pages(c: Catalog, signal: AbortSignal) {
       signal.throwIfAborted();
       const page = await doc.getPage(i + 1);
       const { width, height } = page.getViewport({ scale: 1 });
-      const viewport = page.getViewport({ scale: 1800 / Math.max(width, height) });
+      const viewport = page.getViewport({
+        scale: 1800 / Math.max(width, height),
+      });
       const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
-      await page.render({ canvas: canvas as unknown as HTMLCanvasElement, viewport }).promise;
+      await page.render({
+        canvas: canvas as unknown as HTMLCanvasElement,
+        viewport,
+      }).promise;
       page.cleanup();
       return canvas.toBuffer("image/jpeg", 90);
     },

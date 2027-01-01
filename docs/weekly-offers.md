@@ -1,38 +1,42 @@
 # Radarul săptămânal · 2 ianuarie 2027
 
-Am rulat `npm run test:live` pe toate cele 13 surse, cu SQLite în memorie, fără prețuri salvate, simulări sau chei Vision. Toate datele folosesc ora Bucureștiului.
+Ultima rulare `npm run test:live` a verificat toate cele 13 surse în SQLite în memorie, fără simulări, date salvate sau chei Vision. Am folosit ora Bucureștiului. Cele 605 poziții din radar includ **491 de reduceri cu preț anterior** și **114 prețuri de catalog** fără procent de reducere. Dintre ele, 588 nu au corespondent în lista de ingrediente.
 
-| Selecție | Produse | Surse |
-| --- | ---: | ---: |
-| Reduceri active cu perioadă confirmată | 364 | 7 |
-| Cu reducerile suplimentare observate azi | 2.446 | 9 |
-| Cu toate prețurile observate azi | 2.744 | 10 |
+| Sursa oficială | Reduceri în prima rulare | Reduceri acum | Prețuri de catalog | Total acum |
+| --- | ---: | ---: | ---: | ---: |
+| [Lidl](https://endpoints.leaflets.schwarz/v4/overview?client_locale=lidl/ro-RO) | 16 | 36 | 102 | 138 |
+| [Carrefour](https://carrefour.ro/cataloage) | 16 | 78 | 12 | 90 |
+| [Kaufland](https://www.kaufland.ro/cataloage-cu-reduceri.html) | 83 | 118 | 0 | 118 |
+| [Mega Image](https://revista.mega-image.ro/) | 51 | 58 | 0 | 58 |
+| [Freshful](https://www.freshful.ro/oferte) | 153 | 155 | 0 | 155 |
+| [Sezamo](https://www.sezamo.ro/) | 39 | 40 | 0 | 40 |
+| [Froo](https://froo.ro/frooferta/) | 6 | 6 | 0 | 6 |
+| **Total** | **364** | **491** | **114** | **605** |
 
-352 dintre cele 364 de reduceri cu perioadă confirmată nu corespund niciunui ingredient din rețete. Am păstrat prețul pe pachet, unitatea, prețul anterior, sursa și perioada. Produsele precum cafeaua, detergenții sau dulciurile apar în radar chiar dacă nu apar în rețete. Categoria se estimează automat și poate fi inexactă.
+## Ce am recuperat
 
-## Surse
+- Lidl publică două pliante naționale active, de 48 și 4 pagini. Am citit etichete laterale, prețuri per 100 g, multipachete, seturi și greutăți după scurgere. Perioadele mai scurte de pe pagini au prioritate. Excludem cupoanele, ofertele Lidl Plus și cantitățile ambigue.
+- Carrefour Hyper București publică textul fără coordonate. Cele două cataloage eligibile au dat împreună 35 de poziții din text. Pentru alte 55, OCR local în română a citit etichetele orizontale roșii. Acceptăm doar produse și sume regăsite în textul paginii, cu un singur preț anterior compatibil cu procentul citit. Asocierea poate greși când două produse similare sunt pe aceeași pagină. Unele etichete verticale și promoții condiționate rămân neacoperite.
+- Kaufland marchează unele produse cu două asteriscuri. Recunoaștem nota care exclude magazinele din Moinești, Moșnița Nouă și Titu. Alte condiții necunoscute rămân excluse.
+- Mega Image folosește și descrieri aliniate la dreapta. Ofertele cu card Connect rămân excluse. La Freshful și Sezamo disponibilitatea variază între rulări. Froo publică și prețuri „de la”, pe care le excludem.
 
-| Sursă | Reduceri datate | Prețuri suplimentare observate | Rezultatul verificării |
-| --- | ---: | ---: | --- |
-| [Freshful](https://www.freshful.ro/oferte) | 153 | 0 | Campanii publice active și paginare, fără Genius |
-| [Kaufland](https://www.kaufland.ro/cataloage-cu-reduceri.html) | 83 | 0 | Etichete din PDF cu datele paginii |
-| [Mega Image](https://revista.mega-image.ro/) | 51 | 0 | PDF-ul ediției 51 |
-| [Sezamo](https://www.sezamo.ro/) | 39 | 145 | Rezultatele căutărilor după departamente și produse. Pagina dedicată reducerilor a returnat HTTP 403. O încercare anterioară a primit HTTP 429 |
-| [Carrefour](https://carrefour.ro/cataloage) | 16 | 0 | Import parțial. Am citit oferte din catalogul festiv. Din catalogul nealimentar nu am putut valida perechi de prețuri și cantități |
-| [Lidl](https://endpoints.leaflets.schwarz/v4/overview?client_locale=lidl/ro-RO) | 16 | 0 | Două cataloage săptămânale active |
-| [Froo](https://froo.ro/frooferta/) | 6 | 0 | Prețuri fixe, fără tarife „de la” |
-| [Auchan online](https://www.auchan.ro/promotii) | 0 | 1.666 | Colecția de promoții pe departamente, plus prețuri la legume. Data tehnică de expirare a unui preț nu confirmă perioada campaniei |
-| [Bringo](https://www.bringo.ro/ro/store/carrefour_orhideea/oferte-catalog-6) | 0 | 555 | Carrefour Orhideea, 14 pagini de catalog și căutări. Perioadele voucherelor nu confirmă datele reducerilor |
-| [Wolt](https://wolt.com/ro/rou/bucharest/venue/profi-bd-timisoara-101-bucuresti-3717) | 0 | 14 | Prețuri de livrare la Profi Bd. Timișoara 101 |
-| [Penny](https://www.penny.ro/oferte) | 0 | 0 | În ultima rulare produsele din pliantul național nu mai aveau datele publice de preț și valabilitate din prima verificare |
-| [Profi](https://www.profi.ro/reviste-ro/) | 0 | 0 | Verificare interactivă HTTP 403 |
-| [Auchan](https://www.auchan.ro/cataloagele-auchan/catalog-auchan) | 0 | 0 | Catalogul indicat de site s-a încheiat pe 31 decembrie 2026 |
+## Prețuri online și surse incomplete
 
-Cele 2.380 de prețuri suplimentare din tabel includ 2.082 de reduceri observate fără perioadă confirmată și 298 de prețuri obișnuite. La schimbarea zilei dispar până la o nouă verificare. Rezultatele reprezintă ofertele pe care cititoarele le-au putut valida. Paginile fără text, cantitățile ambigue, ofertele condiționate și rezultatele de căutare limitate împiedică o numărătoare exhaustivă.
+În plus, am găsit 2.084 de reduceri fără perioadă completă și 297 de prețuri obișnuite. Cu ambele opțiuni online activate, totalul ajunge la 2.986 de poziții din 10 surse. Prețurile observate expiră la schimbarea zilei.
+
+| Sursă | Prețuri suplimentare | Limită |
+| --- | ---: | --- |
+| [Auchan online](https://www.auchan.ro/promotii) | 1.666 | Data tehnică de expirare a unui preț nu confirmă perioada campaniei |
+| [Bringo](https://www.bringo.ro/ro/store/carrefour_orhideea/oferte-catalog-6) | 555 | Carrefour Orhideea, catalog paginat și căutări |
+| [Sezamo](https://www.sezamo.ro/) | 146 | Căutări și produse vizibile în departamente. Data de final fără dată de început permite doar afișarea în ziua verificării |
+| [Wolt](https://wolt.com/ro/rou/bucharest/venue/profi-bd-timisoara-101-bucuresti-3717) | 14 | O singură locație Profi |
+| [Penny](https://www.penny.ro/oferte) | 0 | Paginile naționale au omis perioadele promoțiilor și după reîncercări. Unele răspunsuri anterioare aveau prețuri |
+| [Profi](https://www.profi.ro/reviste-ro/) | 0 | HTTP 403 cu verificare interactivă |
+| [Auchan](https://www.auchan.ro/cataloagele-auchan/catalog-auchan) | 0 | Catalogul indicat de site s-a încheiat pe 31 decembrie 2026 |
 
 ## Verificări
 
-- Comanda live a ieșit cu codul 1. Șase surse au trecut toate condițiile, iar Carrefour a furnizat încă 16 reduceri valide dintr-un import parțial. Testul cere o reducere datată și o rulare fără erori pentru fiecare sursă solicitată.
-- Rețetele au folosit 12/25 ingrediente și 0/15 coșuri complete doar din reduceri datate. Cu prețurile observate în aceeași zi au rezultat 23/25 ingrediente și 12/15 coșuri pentru două porții. Lipseau bananele și castraveții cornichon.
-- Baza locală sincronizată separat a furnizat 367 de reduceri datate și 2.096 de reduceri observate. Numerele pentru Freshful și Auchan online au variat între rulări. Pagina principală a afișat 24 de carduri inițiale, cu încărcare în tranșe de 24.
-- Au trecut toate cele 45 de teste, verificarea TypeScript și compilarea de producție. Testul de schimbare a săptămânii a urmărit cele trei oferte de referință din edițiile Mega Image 49–51 într-o bază temporară cu ceas controlat.
+- Comanda live a ieșit cu codul 1. Șapte surse au trecut cerința de import fără erori cu cel puțin o reducere datată. Trei au furnizat numai prețuri online și trei nu au furnizat date active. Un import reușit nu garantează recuperarea fiecărei poziții din pliant.
+- În baza locală, sincronizarea repetată a păstrat 138 poziții Lidl și 90 Carrefour. Pagina principală a răspuns cu 24 de carduri inițiale.
+- Rețetele au folosit 14/25 ingrediente și 0/15 coșuri complete doar cu oferte datate. Cu prețurile zilei au rezultat 23/25 ingrediente și 12/15 coșuri pentru două porții. Lipseau bananele și castraveții cornichon.
+- Au trecut cele 52 de teste, verificarea TypeScript, compilarea de producție și testul de schimbare a săptămânii cu edițiile Mega Image 49–51 într-o bază temporară cu ceas controlat.

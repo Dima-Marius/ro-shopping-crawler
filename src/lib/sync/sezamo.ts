@@ -1,9 +1,12 @@
 import { z } from "zod";
-import { ids, ingredients, type Id } from "../catalog";
+import { today, ids, ingredients, type Id } from "../catalog";
 import { iso } from "./manifest";
 import { onlineId, queries, searchTerms, storefront, type Listing, type Text } from "./storefront";
 
-const ron = z.object({ currency: z.literal("RON"), full: z.number().positive() });
+const ron = z.object({
+  currency: z.literal("RON"),
+  full: z.number().positive(),
+});
 const sale = z.object({
   active: z.literal(true),
   type: z.literal("sale"),
@@ -75,7 +78,11 @@ export function sezamoPage(html: string, expected?: Id) {
     const active = p.sales.filter((s) => s.active);
     if (!active.length) {
       if (recipeMatch && id === expected)
-        rows.push({ ...base, price: p.price.full, unitLei: p.pricePerUnit.full });
+        rows.push({
+          ...base,
+          price: p.price.full,
+          unitLei: p.pricePerUnit.full,
+        });
       continue;
     }
     const promo = sale.safeParse(active[0]);
@@ -106,6 +113,72 @@ export function sezamoPage(html: string, expected?: Id) {
   return rows;
 }
 
+// Department cards expose only the end of a sale. Keep these out of the
+// dated feed and defer to a full search record for the same product.
+const departmentCard = z.object({
+  productId: z.number().int().positive(),
+  slug: z.string().regex(/^[a-z0-9-]+$/),
+  name: z.string(),
+  textualAmount: z.string(),
+  weightedItem: z.literal(false),
+  archived: z.literal(false),
+  stock: z.object({
+    availabilityStatus: z.literal("AVAILABLE"),
+    maxAvailableAmount: z.number().positive(),
+  }),
+  prices: z.object({
+    originalPrice: z.number().positive(),
+    salePrice: z.number().positive(),
+    unitPrice: z.number().positive(),
+    saleValidTill: z.string(),
+    currency: z.literal("RON"),
+    saleText: z.string(),
+  }),
+  badges: z
+    .array(
+      z.object({
+        position: z.literal("PRICE"),
+        text: z.string(),
+        link: z.null(),
+      }),
+    )
+    .length(1),
+});
+export function departmentOffers(html: string, day = today()) {
+  if (!html.includes("Zona București")) return [];
+  const rows: Listing[] = [];
+  for (const q of queries(html)) {
+    if (q.queryKey[0] !== "productCardsInfosLoading" || !Array.isArray(q.state.data)) continue;
+    for (const item of q.state.data) {
+      const parsed = departmentCard.safeParse(item);
+      if (!parsed.success) continue;
+      const x = parsed.data,
+        p = x.prices,
+        link = "/" + x.productId + "-" + x.slug;
+      const to = iso(p.saleValidTill),
+        pct = p.saleText.match(/^-(\d{1,2}) %$/)?.[1];
+      if (!pct || to < day || p.salePrice >= p.originalPrice) continue;
+      const caption = p.saleText + " până la " + Number(to.slice(8)) + "/" + Number(to.slice(5, 7));
+      const card = html.match(new RegExp('<a [^>]*href="' + link + '"[^>]*>'))?.[0];
+      if (x.badges[0].text !== caption || !card?.includes(caption)) continue;
+      rows.push({
+        name: x.name,
+        size: x.textualAmount,
+        page: 1,
+        price: p.salePrice,
+        unitLei: p.unitPrice,
+        url: "https://www.sezamo.ro" + link,
+        markdown: {
+          regular: p.originalPrice,
+          percent: Number(pct),
+          skipRecipe: true,
+        },
+      });
+    }
+  }
+  return rows;
+}
+
 export async function sezamo(src: string, get: Text) {
   const terms = new Map<string, Id | undefined>(ids.map((id) => [searchTerms[id], id]));
   // Search cards expose full dates. Department cards only show an end date.
@@ -114,7 +187,9 @@ export async function sezamo(src: string, get: Text) {
     (q) => q.queryKey[0] === "navigationCategories",
   )?.state.data;
   const groups = z
-    .object({ items: z.array(z.object({ name: z.string(), link: z.string() })) })
+    .object({
+      items: z.array(z.object({ name: z.string(), link: z.string() })),
+    })
     .parse(menu).items;
   for (const g of groups) if (/^\/c\d+-/.test(g.link)) terms.set(g.name.toLowerCase(), undefined);
   for (const term of [
@@ -156,6 +231,18 @@ export async function sezamo(src: string, get: Text) {
     } catch (e) {
       if (!rows.length) throw e;
       return [{ ...storefront("Sezamo", src, rows), warning: String(e) }];
+    }
+  }
+  const known = new Set(rows.map((r) => r.url));
+  for (const group of groups) {
+    if (!/^\/c\d+-[a-z0-9-]+$/.test(group.link)) continue;
+    await new Promise((resolve) => setTimeout(resolve, 850));
+    try {
+      const cards = departmentOffers(await get(new URL(group.link, src).href));
+      rows.push(...cards.filter((r) => !known.has(r.url)));
+    } catch (e) {
+      if (String(e).includes("429")) return [{ ...storefront("Sezamo", src, rows), warning: String(e) }];
+      // A department may have no public listings. Search results remain valid.
     }
   }
   return [storefront("Sezamo", src, rows)];

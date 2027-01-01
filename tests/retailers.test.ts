@@ -1,3 +1,4 @@
+import { reconcile } from "../src/lib/sync/carrefour-image";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { shift, today } from "../src/lib/catalog";
 import { dashboard, feed } from "../src/lib/db";
@@ -31,8 +32,19 @@ const sample: Catalog = {
   validFrom: "2026-12-21",
   validTo: "2026-12-24",
 };
-const word = (s: string, x: number, y: number, h = 10, w = 30) => ({ s, x, y, h, w });
-const page = (words: Page["words"], number = 1): Page => ({ width: 468, height: 794, number, words });
+const word = (s: string, x: number, y: number, h = 10, w = 30) => ({
+  s,
+  x,
+  y,
+  h,
+  w,
+});
+const page = (words: Page["words"], number = 1): Page => ({
+  width: 468,
+  height: 794,
+  number,
+  words,
+});
 const loadText =
   (text: string): Load =>
   async (_, url) => ({ url, bytes: Buffer.from(text), type: "text/html" });
@@ -60,7 +72,11 @@ it("uses the supplied Lidl v4 detail URL and omits regional and unrelated flyers
                 subcategories: [
                   {
                     flyers: [
-                      { ...row, flyerJson: detail + "2", regions: [{ type: "store" }] },
+                      {
+                        ...row,
+                        flyerJson: detail + "2",
+                        regions: [{ type: "store" }],
+                      },
                       { ...row, name: "Jucării", flyerJson: detail + "3" },
                       row,
                     ],
@@ -69,13 +85,28 @@ it("uses the supplied Lidl v4 detail URL and omits regional and unrelated flyers
               },
             ],
           }
-        : { flyer: { startDate: shift(day, -5), pdfUrl: sample.pdfUrl, pages: [{ zoom: "/image.jpg" }] } };
-    return { url, type: "application/json", bytes: Buffer.from(JSON.stringify(data)) };
+        : {
+            flyer: {
+              startDate: shift(day, -5),
+              pdfUrl: sample.pdfUrl,
+              pages: [{ zoom: "/image.jpg" }],
+            },
+          };
+    return {
+      url,
+      type: "application/json",
+      bytes: Buffer.from(JSON.stringify(data)),
+    };
   };
   const result = await new LidlFetcher(get).discover(base, AbortSignal.timeout(1000));
   expect(calls).toEqual([base, detail]);
   expect(result).toMatchObject([
-    { format: "lidl", validFrom: day, validTo: shift(day, 5), pdfUrl: sample.pdfUrl },
+    {
+      format: "lidl",
+      validFrom: day,
+      validTo: shift(day, 5),
+      pdfUrl: sample.pdfUrl,
+    },
   ]);
 });
 it("reads the Lidl back page and checks the price per kg and the shorter period", () => {
@@ -135,7 +166,10 @@ it("requires the vine label and uses the date on the facing page", () => {
   ]);
 });
 it("rejects impossible dates and resolves a range spanning New Year", () => {
-  expect(printedRange("28.12 – 03.01.2027")).toEqual({ validFrom: "2026-12-28", validTo: "2027-01-03" });
+  expect(printedRange("28.12 – 03.01.2027")).toEqual({
+    validFrom: "2026-12-28",
+    validTo: "2027-01-03",
+  });
   expect(printedRange("31.02-02.03.2027")).toBeUndefined();
   expect(printedRange("10.10-31.12.2026")).toBeUndefined();
 });
@@ -381,7 +415,14 @@ it("rejects incompatible variants, prices, units and sources", () => {
     "Iaurt grecesc 7%",
   ])
     expect(identify(name)).toBeUndefined();
-  const price = { name: "Banane", price: 4.99, regular: 6.99, percent: 28, size: "per kg", page: 1 };
+  const price = {
+    name: "Banane",
+    price: 4.99,
+    regular: 6.99,
+    percent: 28,
+    size: "per kg",
+    page: 1,
+  };
   expect(checked(sample, price)?.data.size).toBe(1000);
   for (const delta of [
     { price: NaN },
@@ -431,4 +472,125 @@ it("only counts active sourced offers, even after errors, a future import and a 
   const profi = dashboard().info.find((s) => s.store === "Profi")!;
   expect(profi.success).toBeUndefined();
   expect(profi.history[0].items).toBe(0);
+});
+
+it("keeps a Lidl fixed price separate from a discount and rejects inconsistent unit rates", () => {
+  const p = page([
+    word("Detergent", 40, 120),
+    word("2 L", 40, 131, 8),
+    word("1 L = 10,00 lei", 40, 141, 8),
+    word("20,00*", 40, 190, 50, 73),
+  ]);
+  expect(lidlPage(sample, p)[0]?.data).toMatchObject({
+    name: "Detergent",
+    price: 2000,
+    regular: 2000,
+    ingredient: null,
+  });
+  p.words[2].s = "1 L = 13,50 lei";
+  expect(lidlPage(sample, p)).toEqual([]);
+  p.words[2].s = "1 L = 10,00 lei";
+  p.words.push(word("* Promoție valabilă doar joi", 0, 760, 6));
+  expect(lidlPage(sample, p)).toEqual([]);
+});
+it("reads side-by-side Lidl descriptions and checks the rate per 100 g", () => {
+  const p = page([
+    word("Semințe", 40, 120),
+    word("50 g", 40, 131, 8),
+    word("100 g = 16,98 lei", 40, 141, 8),
+    word("8,49", 115, 141, 50, 73),
+    word("-15%", 118, 99, 20),
+    word("9,99", 166, 95, 10),
+  ]);
+  expect(lidlPage(sample, p)[0]?.data).toMatchObject({
+    price: 849,
+    regular: 999,
+    size: 50,
+  });
+  p.words.push(word("Cu Lidl Plus", 118, 82, 6));
+  expect(lidlPage(sample, p)).toEqual([]);
+});
+it("checks OCR against the same Carrefour page and discards ambiguous previous prices", () => {
+  const text = "BRÂNZETURI\n-20%\n1639\nLEI\n-20%\n1299\nLEI\n2899\nLEI\nMascarpone\nHochland\n2299\n250 g";
+  const label = "Mascarpone\nHochland\n2509";
+  expect(reconcile(text, 11, "12 99", "-20%", label)).toMatchObject({
+    price: 12.99,
+    regular: 16.39,
+    size: "250 g",
+    name: "Mascarpone Hochland",
+  });
+  expect(reconcile(text + "\n1620\nLEI", 11, "1299", "-20%", label)).toBeUndefined();
+  expect(reconcile(text, 11, "1298", "-20%", label)).toBeUndefined();
+  expect(reconcile(text, 11, "1299", "-20%", label.replace("2509", "350g"))).toBeUndefined();
+  expect(reconcile(text, 11, "1299", "-20%", label.replace("Hochland", "Other"))).toBeUndefined();
+});
+it("keeps nonfood dimensions in the description and sells by piece", () => {
+  const text = "-50%\n79LEI90\n3990\nLEI\nTigaie ceramică\n24 cm";
+  expect(carrefourPage(text, 2, true)).toMatchObject([
+    {
+      name: "Tigaie ceramică 24 cm",
+      price: 39.9,
+      size: "1 buc",
+      skipRecipe: true,
+    },
+  ]);
+  expect(carrefourPage(text, 2)).toEqual([]);
+  expect(carrefourPage("499\nLEI\nRoșii Roma\n500 g", 2)).toMatchObject([
+    { price: 4.99, catalogPrice: true, percent: 0 },
+  ]);
+});
+
+it("validates the total weight for Lidl multipacks and the drained weight for jars", () => {
+  const p = page([
+    word("File de somon", 40, 120),
+    word("3 x 125 g", 40, 131, 8),
+    word("1 kg = 93,31 lei", 40, 141, 8),
+    word("34,99", 40, 190, 50, 73),
+  ]);
+  expect(lidlPage(sample, p)[0]?.data).toMatchObject({
+    name: "File de somon (3 x 125 g)",
+    size: 375,
+    price: 3499,
+  });
+  p.words = [
+    word("Năut", 40, 109),
+    word("masă solidă: 240 g", 40, 120, 8),
+    word("425 ml", 40, 131, 8),
+    word("1 kg = 12,46 lei", 40, 141, 8),
+    word("2,99", 40, 190, 50, 73),
+  ];
+  expect(lidlPage(sample, p)[0]?.data).toMatchObject({ size: 240, unit: "g", price: 299, ingredient: null });
+  p.words[3].s = "1 kg = 20,00 lei";
+  expect(lidlPage(sample, p)).toEqual([]);
+});
+
+it("replaces an older Carrefour reading but preserves equal-priced products on a page", async () => {
+  const url = "https://view.publitas.com/123/456/pages/test.jpg";
+  const parse = (names: string[], warning?: string) =>
+    syncStore("Carrefour", {
+      liveOnly: true,
+      discover: async () => [
+        {
+          ...sample,
+          store: "Carrefour",
+          format: "structured",
+          validFrom: day,
+          validTo: day,
+          contentHash: sha(names.join(",")),
+          pageImageUrls: [url],
+          warning,
+          prices: names.map((name) => ({ name, size: "100 g", price: 4, regular: 5, percent: 20, page: 1 })),
+        },
+      ],
+    });
+  const list = () =>
+    feed({ allowDemo: false })
+      .data.filter((o) => o.source?.url === url)
+      .map((o) => o.name)
+      .sort();
+  await parse(["Brie"]);
+  await parse(["Brie fin", "Camembert"]);
+  expect(list()).toEqual(["Brie fin", "Camembert"]);
+  await parse(["Cașcaval"], "partial");
+  expect(list()).toEqual(["Brie fin", "Camembert", "Cașcaval"]);
 });

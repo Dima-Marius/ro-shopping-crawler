@@ -5,7 +5,7 @@ import { today, shift, type Store } from "../src/lib/catalog";
 import { feed } from "../src/lib/db";
 import { syncStore } from "../src/lib/sync";
 import { freshful, freshfulPage } from "../src/lib/sync/freshful";
-import { sezamoPage } from "../src/lib/sync/sezamo";
+import { departmentOffers, sezamoPage } from "../src/lib/sync/sezamo";
 import { bringoDeals, bringoPage, woltPage } from "../src/lib/sync/delivery";
 import { auchanPromotions, vegetablePage } from "../src/lib/sync/auchan-online";
 import { onlineId, splitPack, storefront } from "../src/lib/sync/storefront";
@@ -26,14 +26,21 @@ afterEach(() => {
 });
 
 function htmlFor(data: Record<string, unknown>) {
-  const queries = Object.entries(data).map(([key, data]) => ({ queryKey: [key], state: { data } }));
+  const queries = Object.entries(data).map(([key, data]) => ({
+    queryKey: [key],
+    state: { data },
+  }));
   return (
     '<script id="__NEXT_DATA__">' +
     JSON.stringify({ props: { pageProps: { dehydratedState: { queries } } } }) +
     "</script>"
   );
 }
-const campaign = { code: "promo-campanie-hot-test", startsAt: "2026-12-21", endsAt: "2026-12-27" };
+const campaign = {
+  code: "promo-campanie-hot-test",
+  startsAt: "2026-12-21",
+  endsAt: "2026-12-27",
+};
 const oats = {
   name: "Fulgi de ovăz 500g",
   brand: "Fortin",
@@ -48,19 +55,30 @@ const oats = {
   geniusPrice: null,
   saveMe: null,
   bmsmInfo: null,
-  activePromotion: { name: "Preț redus", code: campaign.code, targetQuantity: null },
+  activePromotion: {
+    name: "Preț redus",
+    code: campaign.code,
+    targetQuantity: null,
+  },
   label: { text: "-22%" },
   breadcrumbs: [{ code: "9" }],
 };
 const freshPage = (n: number, items: unknown[]) =>
-  htmlFor({ promotion: { type: "products", payload: { ...campaign, page: n, pages: 2, items } } }) +
-  '<a href="/p/123-ovaz">';
+  htmlFor({
+    promotion: {
+      type: "products",
+      payload: { ...campaign, page: n, pages: 2, items },
+    },
+  }) + '<a href="/p/123-ovaz">';
 it("follows the advertised Freshful campaign pages and accepts only single-unit prices", async () => {
   const base = "https://www.freshful.ro/oferte";
   const urls: string[] = [];
   const [c] = await freshful(base, async (url) => {
     urls.push(url);
-    if (url === base) return htmlFor({ promotions: [campaign, { ...campaign, code: "genius-deals" }] });
+    if (url === base)
+      return htmlFor({
+        promotions: [campaign, { ...campaign, code: "genius-deals" }],
+      });
     return url.endsWith("/p2") ? freshPage(2, [oats]) : freshPage(1, []);
   });
   expect(urls).toEqual([base, base + "/" + campaign.code, base + "/" + campaign.code + "/p2"]);
@@ -214,7 +232,11 @@ it("uses only linked items from the specific Profi location on Wolt", () => {
     restrictions: [],
     unit_info: null,
     unit_price: null,
-    sell_by_weight_config: { grams_per_step: 500, input_type: "grams", price_per_kg: 239 },
+    sell_by_weight_config: {
+      grams_per_step: 500,
+      input_type: "grams",
+      price_per_kg: 239,
+    },
   };
   const items = [
     item,
@@ -223,7 +245,10 @@ it("uses only linked items from the specific Profi location on Wolt", () => {
     { ...item, price: 199 },
   ];
   const queries = [
-    { queryKey: ["venue-assortment", "category", slug], state: { data: { pages: [{ items }] } } },
+    {
+      queryKey: ["venue-assortment", "category", slug],
+      state: { data: { pages: [{ items }] } },
+    },
   ];
   const html =
     '<a href="' +
@@ -261,7 +286,11 @@ it("checks Auchan online stock and the printed kilogram rate, ignoring sentinel 
     item.name +
     '"><a href="/castraveti/p">In stoc 13 , 99 lei 13,99 lei/kg Adaugă în coș</a></section>';
   const [p] = vegetablePage(text);
-  expect(p).toMatchObject({ name: "Castraveti Cornichon", size: "per kg", price: 13.99 });
+  expect(p).toMatchObject({
+    name: "Castraveti Cornichon",
+    size: "per kg",
+    price: 13.99,
+  });
   expect(p).not.toHaveProperty("to");
   expect(vegetablePage(text.replace("InStock", "OutOfStock"))).toEqual([]);
   expect(vegetablePage(text.replace("13 , 99", "12 , 99"))).toEqual([]);
@@ -312,7 +341,13 @@ it("isolates daily observations, corrects the same SKU, and expires observations
   const store: Store = "Sezamo",
     src = "https://www.sezamo.ro/cautare";
   const [deal] = sezamoPage(sezamo([milk]), "lapte_3_5");
-  const o = { name: "Fulgi de ovăz", size: "500 g", url: "https://www.sezamo.ro/22-ovaz", price: 5, page: 1 };
+  const o = {
+    name: "Fulgi de ovăz",
+    size: "500 g",
+    url: "https://www.sezamo.ro/22-ovaz",
+    price: 5,
+    page: 1,
+  };
   const c = storefront(store, src, [o, o, deal]);
   const sync = (batch: typeof c) => syncStore(store, { liveOnly: true, discover: async () => [batch] });
   expect(c.observations).toHaveLength(1);
@@ -322,7 +357,10 @@ it("isolates daily observations, corrects the same SKU, and expires observations
   expect(await sync(c)).toBe("Neschimbat");
   expect(feed({ allowDemo: false }).data.map((o) => o.price)).toEqual([1426]);
   const all = () => feed({ allowDemo: false, includeObserved: true }).data;
-  expect(coverage(all(), today())).toMatchObject({ deals: { prices: 1 }, all: { prices: 2 } });
+  expect(coverage(all(), today())).toMatchObject({
+    deals: { prices: 1 },
+    all: { prices: 2 },
+  });
   expect(await sync(storefront(store, src, [{ ...o, price: 4 }]))).toBe("Prețuri online");
   expect(all()).toMatchObject([{ price: 400, observed: true }]);
   expect(await sync(c)).toBe("OK");
@@ -346,7 +384,12 @@ it("publishes unrelated products without treating them as recipe ingredients or 
   };
   const c = storefront("Freshful", src, [
     price,
-    { ...price, name: "Detergent lichid", size: "1 L", url: "https://www.freshful.ro/p/2-detergent" },
+    {
+      ...price,
+      name: "Detergent lichid",
+      size: "1 L",
+      url: "https://www.freshful.ro/p/2-detergent",
+    },
   ]);
   expect(await syncStore("Freshful", { liveOnly: true, discover: async () => [c] })).toBe("OK");
   const items = feed({ allowDemo: false }).data.filter((o) => o.store === "Freshful");
@@ -357,7 +400,11 @@ it("publishes unrelated products without treating them as recipe ingredients or 
   expect(comparable(items[0], { ...items[0], store: "Lidl", size: 500 })).toBe(true);
   expect(unitPrice(items[0])).toBe(6000);
   expect(quantity(items[1], items[1].size)).toBe("1 L");
-  expect(coverage(items, today()).deals).toMatchObject({ prices: 2, ingredients: 0, baskets: [] });
+  expect(coverage(items, today()).deals).toMatchObject({
+    prices: 2,
+    ingredients: 0,
+    baskets: [],
+  });
   expect(optimize({ ovaz: 100 }, items).split).toBeUndefined();
 });
 it("checks Bringo's displayed discount against the SKU and keeps undated price cuts out of weekly deals", () => {
@@ -366,7 +413,13 @@ it("checks Bringo's displayed discount against the SKU and keeps undated price c
   const [p] = bringoDeals(html, 2);
   const c = storefront("Bringo", "https://www.bringo.ro/", [p]);
   const o = observedPrice(c, p, today())!;
-  expect(o).toMatchObject({ ingredient: null, observed: true, regular: 2000, price: 1500, to: today() });
+  expect(o).toMatchObject({
+    ingredient: null,
+    observed: true,
+    regular: 2000,
+    price: 1500,
+    to: today(),
+  });
   expect(coverage([o], today()).deals.prices).toBe(0);
   expect(coverage([o], shift(today(), 1)).all.prices).toBe(0);
   for (const bad of [
@@ -400,7 +453,12 @@ it("imports Auchan public markdowns, rejecting club prices and ignoring sentinel
       {
         measurementUnit: "un",
         unitMultiplier: 1,
-        sellers: [{ sellerName: "Auchan Romania", commertialOffer: { ...offer, ...patch } }],
+        sellers: [
+          {
+            sellerName: "Auchan Romania",
+            commertialOffer: { ...offer, ...patch },
+          },
+        ],
       },
     ],
   });
@@ -425,4 +483,39 @@ it("imports Auchan public markdowns, rejecting club prices and ignoring sentinel
     observed: true,
     to: today(),
   });
+});
+
+it("limits department-only Sezamo prices to observations and verifies the visible expiry", () => {
+  const caption = "-25 % până la 3/1";
+  const html =
+    'Zona București <a aria-label="' +
+    caption +
+    '" href="/10232-mozzarella">' +
+    htmlFor({
+      productCardsInfosLoading: [
+        {
+          productId: 10232,
+          slug: "mozzarella",
+          name: "Mozzarella",
+          textualAmount: "125 g",
+          weightedItem: false,
+          archived: false,
+          stock: { availabilityStatus: "AVAILABLE", maxAvailableAmount: 2 },
+          badges: [{ position: "PRICE", text: caption, link: null }],
+          prices: {
+            originalPrice: 5.49,
+            salePrice: 4.11,
+            unitPrice: 32.88,
+            saleValidTill: "2027-01-03T22:59:00+01:00",
+            saleText: "-25 %",
+            currency: "RON",
+          },
+        },
+      ],
+    });
+  const rows = departmentOffers(html, "2027-01-02");
+  expect(rows).toMatchObject([{ price: 4.11, markdown: { regular: 5.49, percent: 25, skipRecipe: true } }]);
+  expect(rows[0]).not.toHaveProperty("from");
+  expect(departmentOffers(html, "2027-01-04")).toEqual([]);
+  expect(departmentOffers(html.replace("3/1", "2/1"), "2027-01-02")).toEqual([]);
 });

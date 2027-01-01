@@ -32,6 +32,7 @@ export type Price = {
   unitLei?: number;
   rateUnit?: string;
   imageUrl?: string;
+  catalogPrice?: true;
   skipRecipe?: boolean;
   from?: string;
   to?: string;
@@ -56,7 +57,7 @@ export function checked(c: Catalog, p: Price) {
     validFrom < c.validFrom ||
     validTo > c.validTo ||
     ![p.price, p.regular, p.percent].every(Number.isFinite) ||
-    p.percent < 1 ||
+    (p.catalogPrice ? p.percent !== 0 || p.price !== p.regular : p.percent < 1) ||
     p.percent >= 100
   )
     return;
@@ -73,6 +74,7 @@ export function checked(c: Catalog, p: Price) {
         confidence_score: 1,
       },
       { ...c, validFrom, validTo },
+      p.catalogPrice,
     );
     if (
       p.unitLei !== undefined &&
@@ -100,7 +102,12 @@ export type Verified = { data: Offer; confidence: number };
 // undated storefront listing. These rows only enter the optional same-day feed.
 export type Observation = Pick<Price, "name" | "brand" | "size" | "price" | "page" | "unitLei"> & {
   url: string;
-  markdown?: { skipRecipe?: boolean; regular: number; percent: number; imageUrl?: string };
+  markdown?: {
+    skipRecipe?: boolean;
+    regular: number;
+    percent: number;
+    imageUrl?: string;
+  };
 };
 export function observedPrice(c: Catalog, p: Observation, day: string): Offer | undefined {
   if (p.markdown) {

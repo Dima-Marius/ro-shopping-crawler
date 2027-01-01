@@ -6,7 +6,7 @@ Start with [AGENTS.md](AGENTS.md) and [README.md](README.md). Before editing cod
 
 ## Weekly offers across categories
 
-Start with [the 2 January 2027 report](docs/weekly-offers.md). Weekly extraction accepts any product with a verified pack, price pair, source and dates. A nullable ingredient match in `src/lib/recipe-match.ts` serves recipe pricing. Keep the catalog independent of the recipe vocabulary. Unit conversion reads the pack unit directly and supports older saved offers. Offers without a recipe match compare by name, brand and base unit. Undated markdowns have their own homepage toggle and expire at local midnight. The public catalog scope is the priority. Keep recipe selection and shopping lists simple.
+Start with [the 2 January 2027 report](docs/weekly-offers.md). Weekly extraction accepts any product with a verified pack, price, source and dates. Fixed-price flyer items carry equal price and regular values and display “Preț de catalog”. Only a lower price with a reference price counts as a discount. Carrefour uses local Romanian OCR on horizontal red tags when text columns interleave. The npm dependency includes the language data. A partial OCR run must remain eligible for retry. A nullable ingredient match in `src/lib/recipe-match.ts` serves recipe pricing. Keep the catalog independent of the recipe vocabulary. Unit conversion reads the pack unit directly and supports older saved offers. Offers without a recipe match compare by name, brand and base unit. Undated markdowns have their own homepage toggle and expire at local midnight. The public catalog scope is the priority. Keep recipe selection and shopping lists simple.
 
 ## Historical baseline before removing the ingredient filter
 

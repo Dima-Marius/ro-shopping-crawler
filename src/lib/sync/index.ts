@@ -10,7 +10,13 @@ import { checked, observedPrice, type Verified } from "./prices";
 import { extract, normalizeItem, type Meter } from "./vision";
 
 function hourInBucharest(date: Date) {
-  return Number(date.toLocaleTimeString("ro-RO", { timeZone: zone, hour: "2-digit", hourCycle: "h23" }));
+  return Number(
+    date.toLocaleTimeString("ro-RO", {
+      timeZone: zone,
+      hour: "2-digit",
+      hourCycle: "h23",
+    }),
+  );
 }
 export function scheduled(date: Date) {
   const day = new Date(today(date)).getUTCDay();
@@ -20,7 +26,10 @@ export function scheduled(date: Date) {
     3: ["Kaufland", "Penny", "Carrefour", "Froo"],
     4: ["Mega Image", "Profi", "Auchan"],
   };
-  return { cleanup: hour === 0, shops: hour === 7 ? [...(groups[day] ?? []), ...onlineStores] : [] };
+  return {
+    cleanup: hour === 0,
+    shops: hour === 7 ? [...(groups[day] ?? []), ...onlineStores] : [],
+  };
 }
 export function discoveryTimeout(store: Store) {
   if (store === "Auchan online" || store === "Sezamo") return 195000;
@@ -65,7 +74,7 @@ function refreshStorefront(c: Catalog, day: string) {
   return { changed, observed, deals: data.length - observed };
 }
 export function catalogKey(c: Catalog, simulate: boolean) {
-  return [c.store, simulate ? "demo" : "all-products-v1", c.contentHash].join(":");
+  return [c.store, simulate ? "demo" : "weekly-catalog-v3", c.contentHash].join(":");
 }
 function simulateItems(store: Store, c?: Catalog) {
   return seedOffers(today())
@@ -83,18 +92,31 @@ function simulateItems(store: Store, c?: Catalog) {
           discount_pct: Math.round(100 * (1 - o.price / o.regular)),
           confidence_score: 0.93,
         },
-        c ?? { store, validFrom: o.from, validTo: o.to, contentHash: "offline" },
+        c ?? {
+          store,
+          validFrom: o.from,
+          validTo: o.to,
+          contentHash: "offline",
+        },
       ),
     );
 }
 async function readCatalog(c: Catalog, simulation: boolean, meter: Meter, signal: AbortSignal) {
   if (c.format === "structured") {
     const output: Verified[] = [];
-    for (const p of c.prices ?? []) {
+    let prices = c.prices ?? [];
+    if (c.store === "Carrefour" && c.printedPages?.length) {
+      try {
+        prices = await (await import("./carrefour-image")).recover(c, signal);
+      } catch (e) {
+        c.warning = "Carrefour · citire imagini incompletă · " + String(e).slice(0, 120);
+      }
+    }
+    for (const p of prices) {
       const offer = checked(c, p);
       if (offer) output.push(offer);
     }
-    return { output, rejected: (c.prices?.length ?? 0) - output.length };
+    return { output, rejected: prices.length - output.length };
   }
   if (c.format === "auchan") return auchanPrices(c, signal);
   if (c.format) return readPrices(c, signal);
@@ -174,6 +196,10 @@ export async function syncStore(store: Store, plugin?: CatalogFetcher) {
           continue;
         }
         let result = await readCatalog(c, simulation, meter, processing);
+        if (c.warning) {
+          errors++;
+          log.push(c.warning);
+        }
         if (!result.output.length && c.validFrom > day) {
           log.push(c.title + " · catalog viitor, fără reduceri confirmate");
           continue;
@@ -189,17 +215,38 @@ export async function syncStore(store: Store, plugin?: CatalogFetcher) {
           live = 0,
           future = 0;
         db().transaction((tx) => {
-          tx.insert(catalogs)
-            .values({
-              key,
-              store,
-              title: c.title,
-              url: c.sourceUrl,
-              start: c.validFrom,
-              end: c.validTo,
-              simulated: simulation,
-            })
-            .run();
+          // Replace earlier parses of the same printed edition atomically.
+          // Product names can change when a formerly missing line is recovered.
+          // Never merge products just because their sizes and prices coincide.
+          if (
+            !simulation &&
+            !c.warning &&
+            (c.format === "lidl" || (store === "Carrefour" && c.format === "structured"))
+          ) {
+            const ids = new Set(result.output.map((o) => o.data.id));
+            const pages = new Set(c.pageImageUrls);
+            const previous = tx.select().from(offers).where(eq(offers.status, "published")).all();
+            for (const { data: o } of previous) {
+              if (o.demo || o.store !== store || !o.source || ids.has(o.id)) continue;
+              if (
+                o.source.catalogHash === c.contentHash ||
+                (store === "Carrefour" && pages.has(o.source.url))
+              )
+                tx.update(offers).set({ status: "archived" }).where(eq(offers.id, o.id)).run();
+            }
+          }
+          if (!c.warning)
+            tx.insert(catalogs)
+              .values({
+                key,
+                store,
+                title: c.title,
+                url: c.sourceUrl,
+                start: c.validFrom,
+                end: c.validTo,
+                simulated: simulation,
+              })
+              .run();
           if (!simulation)
             for (const { data, confidence } of result.output) {
               if (data.demo || data.store !== store || !data.source?.url || !(data.source.page > 0))
@@ -294,5 +341,8 @@ export async function tick(date = new Date()) {
       if (!covered.has(store) || last?.status === "Parțial" || last?.status === "Eroare") shops.push(store);
     }
   }
-  return { archived: cleanup ? archive() : 0, results: shops.length ? await syncAll(shops) : [] };
+  return {
+    archived: cleanup ? archive() : 0,
+    results: shops.length ? await syncAll(shops) : [],
+  };
 }

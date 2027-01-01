@@ -43,7 +43,14 @@ export function kaufland(html: string, url: string) {
       !validWindow({ validFrom, validTo })
     )
       continue;
-    found.push(catalog("Kaufland", url, "kaufland", { pdfUrl, catalogId: pdfUrl, validFrom, validTo }));
+    found.push(
+      catalog("Kaufland", url, "kaufland", {
+        pdfUrl,
+        catalogId: pdfUrl,
+        validFrom,
+        validTo,
+      }),
+    );
   }
   return found;
 }
@@ -119,8 +126,22 @@ async function penny(html: string, url: string, getText: (url: string) => Promis
     }
   }
   const prices: Price[] = [];
-  for (const [i, page] of pages.entries())
-    prices.push(...pennyPage(i ? await getText(page) : first, page, i + 1));
+  let incomplete = 0;
+  for (const [i, page] of pages.entries()) {
+    let content = i ? await getText(page) : first;
+    // Penny sometimes serves the shell with descriptions only. Retry the
+    // advertised page, never borrow prices from another category or week.
+    for (
+      let retry = 0;
+      retry < 3 && content.includes("data-product-slug") && !content.includes("validityStart");
+      retry++
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 500 * (retry + 1)));
+      content = await getText(!i && pages.length > 1 && retry === 0 ? page + "?page=1" : page);
+    }
+    if (!content.includes("validityStart")) incomplete++;
+    prices.push(...pennyPage(content, page, i + 1));
+  }
   if (!prices.length && first.includes("data-product-slug") && !first.includes("validityStart"))
     throw Error("Penny · lista publică nu conține perioadele promoțiilor");
   if (!prices.length) throw Error("Penny · nicio ofertă națională eligibilă");
@@ -129,7 +150,14 @@ async function penny(html: string, url: string, getText: (url: string) => Promis
       .map((p) => p.to!)
       .sort()
       .at(-1)!;
-  return [catalog("Penny", pages[0], "structured", { prices, validFrom, validTo })];
+  return [
+    catalog("Penny", pages[0], "structured", {
+      prices,
+      validFrom,
+      validTo,
+      ...(incomplete ? { warning: "Penny · pagini fără prețuri: " + incomplete } : {}),
+    }),
+  ];
 }
 
 function publication(html: string) {
@@ -179,27 +207,53 @@ async function mega(html: string, url: string, getText: (url: string) => Promise
 
 // Publitas flattens columns into a single string. A price pair must be
 // contiguous with its discount AND its description. Never join across cards.
-export function carrefourPage(text: string, page: number): Price[] {
+const restricted =
+  /act for good|cu card|cupon|al doilea|la achizi|[0-9]\s*\+\s*[0-9]|valabil[eă]?\s+(?:doar|între)/i;
+export function carrefourPage(text: string, page: number, nonfood = false): Price[] {
   const rows: Price[] = [];
-  if (
-    /act for good|cu card|cupon|al doilea|la achizi|[0-9]\s*\+\s*[0-9]|exemplu:|valabil[eă]? (?:doar|între)/i.test(
-      text,
-    )
-  )
-    return rows;
-  for (const m of text.matchAll(
-    /(?:^|\n)-(\d{1,2})%\s+(\d{1,3})(?:LEI| )?(\d\d)(?:\s+LEI)?\s+(\d{1,3}) ?(\d\d)\s+LEI\s+([^\d%\n]+(?:\n[^\d%\n]+){0,2})\s+(\d+(?:[.,]\d+)?\s*(?:kg|g|ml|L|buc))(?=\s*(?:\n|$))/gi,
-  )) {
-    const name = m[6].replace(/\s+/g, " ").trim();
-    if (name)
-      rows.push({
-        name,
-        price: Number(m[4] + m[5]) / 100,
-        regular: Number(m[2] + m[3]) / 100,
-        percent: Number(m[1]),
-        page,
-        size: m[7],
-      });
+  if (restricted.test(text)) return rows;
+  // A page number can interrupt a price. Only remove isolated page counters,
+  // never two-digit cents immediately following a LEI token.
+  const body = text
+    .replace(/\r/g, "")
+    .trim()
+    .split(/\n+/)
+    .map((l) => l.trim())
+    .filter((l, i, a) => !(l === String(page) && i < 3 && !/LEI|\d$/.test(a[i - 1] ?? "")))
+    .join("\n");
+  const pair =
+    /(?:^|\n)-(\d{1,2})%\s+(\d{1,3})(?:\s*LEI\s*| )?(\d\d)(?:\s+LEI)?\s+(\d{1,3}) ?(\d\d)\s+LEI\s+/gi;
+  const fixed = /(?:^|\n)(\d{1,3}) ?(\d\d)\s+LEI\s+/gi;
+  const discounted = body.includes("%");
+  if (!discounted && /combinație|preț per|exemplu|valabil|al 2-lea/i.test(body)) return rows;
+  for (const m of body.matchAll(discounted ? pair : fixed)) {
+    const after = body.slice(m.index + m[0].length);
+    if (!discounted && /(?:LEI|\d{3,})$/.test(body.slice(0, m.index))) continue;
+    const price = Number(discounted ? m[4] + m[5] : m[1] + m[2]) / 100;
+    const regular = discounted ? Number(m[2] + m[3]) / 100 : price;
+    const percent = discounted ? Number(m[1]) : 0;
+    if (!price || !regular || Math.abs(100 * (1 - price / regular) - percent) > 2) continue;
+    const match = nonfood
+      ? after.match(
+          /^([^\n%\d]+(?:\n[^\n%\d]+){0,2})\n((?:D\s*)?\d+(?:[.,]\d+)?(?:\s*[x/]\s*\d+){0,2}\s*(?:cm|mm|L|ml|W)(?:\s*\/\s*H\s*\d+\s*cm)?)(?=\n|$)/i,
+        )
+      : after.match(
+          /^([^\n%\d]+(?:\n[^\n%\d]+){0,3}?)\s+((?:per )?(?:\d+(?:[.,]\d+)?\s*)?(?:kg|g|ml|L|buc\.?))(?=(?:,\s*(?:diverse sortimente|per pachet))?(?:\n|$))/i,
+        );
+    if (!match) continue;
+    const label = match[1].replace(/\s+/g, " ").trim();
+    if (!/^\p{Lu}/u.test(label) || /\b(?:LEI|Exemplu|Preț|gama|Disponibil|Ofertă)\b|[:,/]$/i.test(label))
+      continue;
+    rows.push({
+      name: nonfood ? label + " " + match[2] : label,
+      size: nonfood ? "1 buc" : match[2],
+      ...(nonfood ? { skipRecipe: true } : {}),
+      ...(!discounted ? { catalogPrice: true } : {}),
+      price,
+      regular,
+      percent,
+      page,
+    });
   }
   return rows;
 }
@@ -226,13 +280,21 @@ async function carrefour(html: string, getText: (url: string) => Promise<string>
     const spreads = JSON.parse(await getText(api.href));
     const pageImageUrls: string[] = [],
       prices: Price[] = [];
+    const printedPages: { page: number; text: string }[] = [];
     for (const spread of spreads)
       for (const p of spread.pages) {
         const asset = new URL(p.images.at1600, "https://view.publitas.com").href;
         if (p.number !== pageImageUrls.length + 1 || !allowed("Carrefour", asset))
           throw Error("Pagină Carrefour invalidă");
         pageImageUrls.push(asset);
-        prices.push(...carrefourPage(p.text ?? "", p.number));
+        if (
+          !/nonfood/i.test(row.title) &&
+          p.text &&
+          !/act for good|cu card|cupon|valabil[eă]?\s+(?:doar|între)/i.test(p.text) &&
+          /-\d+%/.test(p.text)
+        )
+          printedPages.push({ page: p.number, text: p.text });
+        prices.push(...carrefourPage(p.text ?? "", p.number, /nonfood/i.test(row.title)));
       }
     if (pageImageUrls.length !== pub.numPages) throw Error("Catalog Carrefour incomplet");
     found.push(
@@ -242,6 +304,7 @@ async function carrefour(html: string, getText: (url: string) => Promise<string>
         title: row.title,
         catalogId: String(pub.id),
         pageImageUrls,
+        printedPages,
         prices,
       }),
     );

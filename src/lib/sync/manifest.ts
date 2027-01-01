@@ -17,6 +17,7 @@ export type Catalog = {
   format?: "lidl" | "kaufland" | "mega" | "structured" | "auchan" | "online";
   prices?: import("./prices").Price[];
   observations?: import("./prices").Observation[];
+  printedPages?: { page: number; text: string }[];
   wordUrls?: string[];
 };
 export interface CatalogFetcher {

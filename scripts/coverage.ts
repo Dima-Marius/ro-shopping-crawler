@@ -12,7 +12,7 @@ export function coverage(rows: Offer[], day: string) {
       Number.isInteger(o.source.page) &&
       o.source.page > 0 &&
       o.price > 0 &&
-      (o.observed ? o.from === day && o.to === day : o.price < o.regular),
+      (o.observed ? o.from === day && o.to === day : o.price <= o.regular),
   );
   const result = (data: Offer[]) => {
     const found = new Set(data.flatMap((o) => (o.ingredient ? [o.ingredient] : [])));
@@ -30,12 +30,15 @@ export function coverage(rows: Offer[], day: string) {
       prices: data.length,
     };
   };
-  return { deals: result(valid.filter((o) => !o.observed)), all: result(valid) };
+  return {
+    deals: result(valid.filter((o) => !o.observed)),
+    all: result(valid),
+  };
 }
 export function printCoverage(rows: Offer[], day: string) {
   const { deals, all } = coverage(rows, day);
   for (const [label, c] of [
-    ["Reduceri confirmate", deals],
+    ["Oferte cu perioadă confirmată", deals],
     ["Cu prețuri online observate azi", all],
   ] as const) {
     console.log(
