@@ -1,6 +1,6 @@
 # Coșul Inteligent
 
-Radar de oferte alimentare din București, planificator de rețete și listă de cumpărături în limba română. Next.js App Router, TypeScript, Tailwind, Lucide, Drizzle și SQLite. Recomandat Node.js 24 LTS cu npm.
+Radar de oferte săptămânale din București, planificator de rețete și listă de cumpărături în limba română. Next.js App Router, TypeScript, Tailwind, Lucide, Drizzle și SQLite. Recomandat Node.js 24 LTS cu npm.
 
 ```sh
 npm ci
@@ -9,11 +9,11 @@ npm run sync
 npm run dev
 ```
 
-Deschide http://localhost:3000. Prima accesare inițializează automat baza locală. Nu sunt necesare conturi, fișiere încărcate sau chei API. Imaginile sunt ilustrative, generate pentru aplicație. Prețurile demo sunt fictive. În absența ofertelor publicate și active se afișează 175 de oferte demo cu perioade săptămânale mobile. La prima ofertă reală activă se comută pe date reale, fără a completa lipsurile cu prețuri fictive.
+Deschide http://localhost:3000. Prima accesare inițializează automat baza locală. Nu sunt necesare conturi, fișiere încărcate sau chei API. Pentru unele produse sunt disponibile fotografiile comercianților. Celelalte imagini și pictograme sunt ilustrative. Prețurile demo sunt fictive. În absența ofertelor publicate și active se afișează 175 de oferte demo cu perioade săptămânale mobile. La prima ofertă reală activă se comută pe date reale, fără a completa lipsurile cu prețuri fictive.
 
-**Rezultate din 24 decembrie 2026 în București.** Doar cu reduceri confirmate am acoperit 16/25 ingrediente și 3/15 rețete. Cu prețurile online observate în aceeași zi am acoperit 25/25 ingrediente și 15/15 rețete. [Raportul complet](docs/live-expansion.md) include sursele, prețurile și limitele verificării.
+**Radarul acceptă produse din orice categorie.** Cele 25 de ingrediente servesc la calculul rețetelor. O ofertă cu prețuri și perioadă verificate poate apărea în radar chiar dacă nu intră în nicio rețetă. Vezi [verificarea din 2 ianuarie 2027](docs/weekly-offers.md).
 
-- `/` arată implicit doar reducerile. Bifa „Include și prețurile online observate azi” extinde comparația. Radarul afișează câștigătorii pentru trei ingrediente de referință. Prețurile sunt comparabile în cadrul aceluiași ingredient. Tasta / activează căutarea.
+- `/` afișează implicit reducerile active cu perioadă confirmată. Poți include separat reducerile observate azi fără perioadă publicată sau toate prețurile online observate azi. Filtrează după categorie și magazin, caută cu tasta / și apasă „Mai multe oferte” pentru următoarele 24 de produse. Produsele fără asociere la rețete se compară după nume, marcă și unitate.
 - `/retete` calculează prețul per porție pentru două persoane, inclusiv cu prețurile online observate azi. Bifează „Doar reduceri cu perioadă confirmată” pentru a limita selecția. Buget înseamnă maximum 10 lei/porție, High Protein minimum 30 g proteine. Valorile nutritive sunt orientative.
 - `/retete/pui-cu-orez` permite scalarea la 1–6 porții și excluderea proviziilor. Toate costurile sunt în bani. Cantitățile sunt în g, ml sau bucăți. Optimizarea compară 13 surse și 78 de perechi, permițând combinarea pachetelor de dimensiuni diferite. Produsele la kilogram sunt modelate ca pachete fixe. Clasamentul exclude coșurile incomplete din alegerea câștigătorului. Estimarea exclude livrarea și valoarea minimă a comenzii. Fiecare canal de vânzare are propriul coș.
 - `/lista` păstrează o copie a prețurilor în localStorage pe acest dispozitiv, semnalează ofertele expirate și permite copierea ca text. Aplicația nu trimite mesaje.
@@ -31,7 +31,7 @@ Pentru programare externă setează `LOCAL_CRON=0` și o valoare secretă aleato
 
 ### Surse și extracție locală
 
-Nu sunt necesare încărcări săptămânale, automatizarea unui browser sau chei API pentru cititoarele locale. Pentru o reducere confirmată, produsul trebuie să aibă o sursă, o perioadă confirmată, o cantitate compatibilă, un preț tăiat și o reducere coerentă. Prețurile online fără o reducere confirmată au etichetă și link către produs. Se folosesc doar în ziua observării, fără procent de reducere. Filtrarea caută variantele celor 25 de ingrediente. Unele produse lipsesc dacă paginile conțin imagini fără text, coloane intercalate, prețuri condiționate sau cantități ambigue.
+Nu sunt necesare încărcări săptămânale, automatizarea unui browser sau chei API pentru cititoarele locale. Pentru o reducere confirmată, produsul trebuie să aibă o sursă, o perioadă confirmată, o cantitate compatibilă, un preț tăiat și o reducere coerentă. Prețurile online fără o reducere confirmată au etichetă și link către produs. Se folosesc doar în ziua observării. Afișăm procentul doar dacă există atât prețul de referință, cât și prețul redus. Categoria se estimează din denumire și marcă. O asociere la rețete este opțională. Unele produse lipsesc dacă paginile conțin imagini fără text, coloane intercalate, prețuri condiționate sau cantități ambigue.
 
 | Magazin | Descoperire și validare |
 | --- | --- |
@@ -40,20 +40,20 @@ Nu sunt necesare încărcări săptămânale, automatizarea unui browser sau che
 | [Penny](https://www.penny.ro/oferte) | Din categoria săptămânii se urmăresc paginile pliantului național. Se citesc produsele vizibile și prețurile în bani din JSON Nuxt. Referința trimite la pagina listei. |
 | [Profi](https://www.profi.ro/reviste-ro/) | Se caută legătura spre revistă. La verificarea din 24.12.2026, serverul a cerut verificare interactivă HTTP 403. Nu s-au importat oferte. |
 | [Mega Image](https://revista.mega-image.ro/) | PDF din configurația Publitas. Se verifică și ediția precedentă dacă perioada de pe copertă include ziua curentă. Fiecare preț respectă intervalul paginii. Sunt excluse etichetele Connect și prețurile condiționate recunoscute. |
-| [Carrefour](https://carrefour.ro/cataloage) | Registrul `allCatalogues`, cataloage alimentare Hyper pentru București și textul `spreads.json` din Publitas. Se acceptă numai blocuri consecutive de preț și descriere. |
+| [Carrefour](https://carrefour.ro/cataloage) | Registrul `allCatalogues`, cataloage Hyper pentru București și textul `spreads.json` din Publitas. Se acceptă numai blocuri consecutive de preț și descriere. |
 | [Auchan](https://www.auchan.ro/cataloagele-auchan/catalog-auchan) | Manifestul Digital Catalogue furnizează imaginile și fișierele JSON cu pozițiile cuvintelor. Se verifică perechile de prețuri în coloana fiecărui produs. |
 | [Freshful](https://www.freshful.ro/oferte) | Campanii active și paginare din JSON-ul paginii. Verifică legătura dintre produs și campanie, disponibilitatea, perioada, procentul și prețul pe unitate. Exclude Genius și reducerile de volum. |
-| [Sezamo](https://www.sezamo.ro/cautare?q=lapte&companyId=1) | Căutări pentru zona București. Verifică produsul din pagină, stocul și categoria. Pentru reduceri verifică și data afișată. Exclude condițiile de abonament, cod sau cantitate. |
-| [Bringo](https://www.bringo.ro/ro/search/carrefour_orhideea?criteria%5Bsearch%5D%5Bvalue%5D=fulgi+ovaz&limit=40) | Doar Carrefour Orhideea. Verifică adresa, magazinul, identificatorul și concordanța prețului de pe etichetă cu datele produsului. |
-| [Wolt](https://wolt.com/ro/rou/bucharest/venue/profi-bd-timisoara-101-bucuresti-3717) | Selecție de categorii de la Profi Bd. Timișoara 101. Prețurile se aplică doar acestei locații pe Wolt. |
-| [Auchan online](https://www.auchan.ro/fructe-si-legume/legume-proaspete/c) | Legume proaspete. Se compară JSON-LD cu eticheta produsului disponibil, inclusiv prețul la kilogram. |
+| [Sezamo](https://www.sezamo.ro/cautare?q=lapte&companyId=1) | Căutări în departamentele publice și după termeni de produs pentru București. Rezultatele pot fi parțiale. Verifică produsul din pagină, stocul și categoria. Pentru reduceri verifică și data afișată. Exclude condițiile de abonament, cod sau cantitate. |
+| [Bringo](https://www.bringo.ro/ro/store/carrefour_orhideea/oferte-catalog-6) | Catalog paginat și căutări la Carrefour Orhideea. Verifică adresa, magazinul, identificatorul și concordanța prețului de pe etichetă cu datele produsului. |
+| [Wolt](https://wolt.com/ro/rou/bucharest/venue/profi-bd-timisoara-101-bucuresti-3717) | Categorii publice de la Profi Bd. Timișoara 101. Prețurile se aplică doar acestei locații pe Wolt. |
+| [Auchan online](https://www.auchan.ro/promotii) | Colecția de promoții VTEX se parcurge pe departamente, câte 50 de produse pe pagină. Sunt excluse prețurile condiționate de card. Pentru legume proaspete există și o selecție de prețuri obișnuite. Se compară JSON-LD cu eticheta produsului disponibil, inclusiv prețul la kilogram. |
 | [Froo](https://froo.ro/frooferta/) | Campania Frooferta. Se caută reduceri cu preț fix, perioadă și cantitate. Sunt excluse prețurile „de la”, cele din aplicație și pachetele condiționate. |
 
 Cititoarele depind de structura paginilor și a etichetelor. O săptămână fără oferte eligibile poate avea același efect ca o schimbare de format. Verifică jurnalul din `/admin/sync` și paginile sursă din rezultatul testului live. Compară ofertele pe care intenționezi să le folosești cu prețurile locale. Cataloagele naționale nu confirmă stocul sau prețul în fiecare magazin.
 
 ### Persistență și limite
 
-- Descoperirea și procesarea au limite de 15 și 270 de secunde pentru cataloage, respectiv 60 și 225 de secunde pentru sursele online zilnice. Se lucrează cu maximum 100 de pagini per catalog și cel mult 160 MB per PDF pentru cititoarele locale. Cererile HTTP verifică domeniul HTTPS la fiecare redirecționare. Domeniile suplimentare de încredere se pot adăuga în `CATALOG_HOSTS`, separate prin virgulă.
+- Descoperirea are 60 de secunde pentru cataloage, 195 pentru Sezamo și Auchan online, respectiv 120 pentru celelalte surse online. Procesarea are restul din 285 de secunde. Se lucrează cu maximum 100 de pagini per catalog și cel mult 160 MB per PDF pentru cititoarele locale. Cererile HTTP verifică domeniul HTTPS la fiecare redirecționare. Domeniile suplimentare de încredere se pot adăuga în `CATALOG_HOSTS`, separate prin virgulă.
 - SQLite deduplică prin SHA-256 per lanț și mod. Pentru sursele oficiale, identificatorii, perioadele, versiunile sau adresele materialelor și datele structurate disponibile intră în amprentă. O corecție publicată la aceeași adresă cu metadate identice poate trece nedetectată. Catalogul și ofertele se scriu în aceeași tranzacție. O eroare sau o extracție goală nu blochează o nouă încercare.
 - Tabelul `storefront` păstrează ultima selecție validată pentru fiecare sursă online. O actualizare reușită înlocuiește atomic selecția anterioară, inclusiv la schimbarea prețului unui produs cu aceeași adresă. Prețurile observate și reducerile au totaluri separate în `/admin/sync`.
 - Ofertele cu perioadă viitoare se păstrează separat de totalul activ. Fără oferte publicate azi, o rulare poate fi marcată `Programat` sau `Verificare`. Simulările pentru surse generice fără cititor local rămân doar în jurnal și nu apar la ultimul succes.
@@ -78,4 +78,4 @@ Rulează `npm run test:live -- Lidl` sau `npm run test:live` pentru toate cele 1
 
 `npm run test:rollover` descarcă trei ediții consecutive Mega Image din decembrie 2026 și verifică suprapunerea, repetarea importului, activarea și expirarea la miezul nopții în București. Folosește o bază SQLite temporară pe disc și un ceas controlat. Depinde de accesul la arhiva publică.
 
-Vezi [rezultatele extinse](docs/live-expansion.md) și [verificarea inițială](docs/live-verification.md) pentru rezultate, pagini și limite. Acoperirea trebuie reverificată la schimbarea cataloagelor.
+Vezi [raportul pentru toate categoriile](docs/weekly-offers.md), [rezultatele extinse](docs/live-expansion.md) și [verificarea inițială](docs/live-verification.md) pentru rezultate, pagini și limite. Acoperirea trebuie reverificată la schimbarea cataloagelor.

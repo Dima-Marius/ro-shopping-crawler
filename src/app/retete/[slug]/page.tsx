@@ -17,7 +17,7 @@ export default async function Page({
   return (
     <Calculator
       r={recipe}
-      data={data.filter((o) => Object.hasOwn(recipe.needs, o.ingredient))}
+      data={data.filter((o) => o.ingredient && Object.hasOwn(recipe.needs, o.ingredient))}
       demo={demo}
       discountsOnly={(await searchParams).reduceri === "1"}
     />

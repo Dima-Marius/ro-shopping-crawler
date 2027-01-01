@@ -4,7 +4,8 @@ import { optimize } from "@/lib/pricing";
 import { Meals } from "@/components/meals";
 export const dynamic = "force-dynamic";
 export default function Page() {
-  const { data, demo } = feed({ includeObserved: true });
+  const { data: feedData, demo } = feed({ includeObserved: true });
+  const data = feedData.filter((o) => o.ingredient);
   const pricesFor = (discountsOnly: boolean) =>
     recipes.map((r) => {
       const b = optimize(scaled(r, 2), discountsOnly ? data.filter((o) => !o.observed) : data).split;

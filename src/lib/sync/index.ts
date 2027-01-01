@@ -23,7 +23,8 @@ export function scheduled(date: Date) {
   return { cleanup: hour === 0, shops: hour === 7 ? [...(groups[day] ?? []), ...onlineStores] : [] };
 }
 export function discoveryTimeout(store: Store) {
-  return (onlineStores as readonly Store[]).includes(store) ? 60000 : 15000;
+  if (store === "Auchan online" || store === "Sezamo") return 195000;
+  return (onlineStores as readonly Store[]).includes(store) ? 120000 : 60000;
 }
 
 function refreshStorefront(c: Catalog, day: string) {
@@ -44,6 +45,12 @@ function refreshStorefront(c: Catalog, day: string) {
     if (offer) data.push(offer);
   }
   if (!data.length) throw Error("Niciun preț online confirmat");
+  if (c.warning) {
+    // Retain already verified, still active products after an interrupted sweep.
+    const previous = db().select().from(snapshots).where(eq(snapshots.store, c.store)).get();
+    const seen = new Set(data.map((o) => o.source?.url));
+    for (const o of previous?.data ?? []) if (active(o, day) && !seen.has(o.source?.url)) data.push(o);
+  }
   const record = { store: c.store, hash: sha(JSON.stringify(data)), data };
   const changed = db()
     .insert(snapshots)
@@ -58,7 +65,7 @@ function refreshStorefront(c: Catalog, day: string) {
   return { changed, observed, deals: data.length - observed };
 }
 export function catalogKey(c: Catalog, simulate: boolean) {
-  return [c.store, simulate ? "demo" : "live", c.contentHash].join(":");
+  return [c.store, simulate ? "demo" : "all-products-v1", c.contentHash].join(":");
 }
 function simulateItems(store: Store, c?: Catalog) {
   return seedOffers(today())
@@ -121,16 +128,18 @@ export async function syncStore(store: Store, plugin?: CatalogFetcher) {
     const reader = plugin ?? fetcher(store, url);
     simulation = keyless && !reader.liveOnly;
     const discovered = await reader.discover(url, signal);
-    const current = discovered.filter(
-      (c) => (!c.validTo || c.validTo >= today()) && !/non.food|scule|unelte|jucării|textile/i.test(c.title),
-    );
-    if (!current.length) throw Error("Niciun catalog alimentar detectat. Verifică sursa sau manifestul.");
+    const current = discovered.filter((c) => !c.validTo || c.validTo >= today());
+    if (!current.length) throw Error("Niciun catalog curent detectat. Verifică sursa sau manifestul.");
     simulation = simulation && !current.some((c) => c.format);
     const processing = AbortSignal.timeout(285000 - discoveryTimeout(store));
     for (const c of current) {
       try {
         if (c.format === "online") {
           if (c.store !== store || simulation) throw Error("Magazin neconfirmat");
+          if (c.warning) {
+            errors++;
+            log.push(c.warning);
+          }
           const batch = refreshStorefront(c, day);
           log.push(
             c.title + " · " + batch.deals + " reduceri · " + batch.observed + " prețuri observate azi",
@@ -171,7 +180,7 @@ export async function syncStore(store: Store, plugin?: CatalogFetcher) {
         }
         if (c.format && !result.output.length && !keyless && (c.pageImageUrls.length || c.pdf))
           result = await extract(c, meter, processing);
-        if (!result.output.length) throw Error("Nicio reducere confirmată pentru ingredientele urmărite");
+        if (!result.output.length) throw Error("Nicio reducere confirmată în catalog");
         if (c.validTo && c.validTo < today()) {
           log.push("Expirat · " + c.title);
           continue;

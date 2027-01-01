@@ -1,7 +1,7 @@
 import { type Id, type Store, today } from "../catalog";
-import { priceUnit } from "../pricing";
+
 import { sha, type Catalog } from "./manifest";
-import { fold, identify, type Observation, type Price } from "./prices";
+import { fold, type Observation, type Price } from "./prices";
 
 export type Text = (url: string) => Promise<string>;
 export type Listing = Observation | (Price & { url: string; from: string; to: string });
@@ -10,8 +10,13 @@ export type Listing = Observation | (Price & { url: string; from: string; to: st
 // replacing yesterday's complete selection with a partial one.
 export async function collect<T, R>(items: T[], read: (item: T) => Promise<R[]>) {
   const out: R[] = [];
-  for (let i = 0; i < items.length; i += 3)
-    out.push(...(await Promise.all(items.slice(i, i + 3).map(read))).flat());
+  for (let i = 0; i < items.length; i += 3) {
+    const group = await Promise.allSettled(items.slice(i, i + 3).map(read));
+    for (const result of group) {
+      if (result.status === "rejected") throw result.reason;
+      out.push(...result.value);
+    }
+  }
   return out;
 }
 
@@ -87,24 +92,7 @@ export const searchTerms: Record<Id, string> = {
   smantana: "smantana",
 };
 
-export function onlineId(name: string, unit?: string) {
-  const id = identify(name);
-  if (!id || (unit && fold(unit) !== priceUnit(id).toLowerCase())) return;
-  const s = fold(name);
-  if (
-    /\b(?:gaini? ouatoare|jumari|verdeata|prajiti|deshidratat\w*|vegan\w*|tartinabil\w*|conservati|muratur\w*|umplut\w*|murate|muschi\w*|copt[i]?|feliat\w* de pui|baton\w*|croissant|paste cu|ghee|pentru gatit|de baut|orez cu|cu fructe|si legume|concentrat|pesto|cereale cu)\b/.test(
-      s,
-    )
-  )
-    return;
-  if (id === "ulei_floarea_soarelui" && /\b(?:ton|sardine|midii|macrou|cu|masline)\b/.test(s)) return;
-  if (id === "lapte_3_5" && /\b(?:fara lactoza|lapte condensat|iaurt|cacao|bautura)\b/.test(s)) return;
-  if (id === "fasole_rosie" && /\b(?:ajutor de bucatar|uscata|condiment\w*|salata)\b/.test(s)) return;
-  if (id === "ovaz" && /ovaz.*\bcu (?!zipper)/.test(s)) return;
-  if (id === "oua_M" && /\b(?:xl|l|s)\s*[-/]\s*m\b|\bm\s*[-/]\s*(?:xl|s|l)\b/.test(s)) return;
-  return id;
-}
-
+export { onlineId } from "../recipe-match";
 // Reject compound amounts, ranges and approximate weights. Only one printed
 // retail pack is allowed, even if a trailing amount looks like a unit price.
 export function splitPack(name: string) {

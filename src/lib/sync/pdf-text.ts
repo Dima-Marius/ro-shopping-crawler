@@ -53,6 +53,7 @@ export function lidlPage(c: Catalog, p: Page, facing?: Page) {
       .filter((m) => m !== null);
     if (sizes.length !== 1 || unit.length > 1 || (!unit.length && !/^per /i.test(sizes[0].s))) continue;
     const label = lines.filter((t) => t !== sizes[0] && !t.s.includes("=")).map((t) => t.s);
+    if (label.length === 1 && /^fructe de pădure$/i.test(label[0]) && /ml$/i.test(sizes[0].s)) continue;
     const brand = label.length > 1 && /^[A-ZĂÎÂȘȚ -]{2,}$/.test(label[0]) ? label.shift() : undefined;
     const offer = checked(c, {
       name: label.join(" "),

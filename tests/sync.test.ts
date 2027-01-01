@@ -101,7 +101,7 @@ it("extracts direct and embedded URLs only on trusted hosts", async () => {
   expect(allowed("Penny", "https://assets.kontent.ai/weekly.pdf")).toBe(true);
 });
 it("gates by confidence, pack dimensions and page metadata", () => {
-  expect(candidatePages(6, ["", "", "Scule", "Jucării"])).toEqual([1, 4]);
+  expect(candidatePages(6, ["", "", "Scule", "Jucării"])).toEqual([0, 1, 2, 3, 4, 5]);
   const good = normalizeItem(extraction.parse(item), sample);
   expect(row(good.data, good.confidence).status).toBe("published");
   expect(row(good.data, 0.84).status).toBe("review");
@@ -165,7 +165,7 @@ it("renders a PDF, retries after provider failure, prefilters pages, reviews and
   });
   post
     .mockRejectedValueOnce(Error("unavailable"))
-    .mockResolvedValueOnce(reply({ food: [true] }))
+    .mockResolvedValueOnce(reply({ food: [false, true, false] }))
     .mockResolvedValueOnce(
       reply({
         items: [
@@ -259,7 +259,7 @@ it("decodes a cover without Vision and traces the second image across skipped pa
   vi.stubEnv("OPENAI_API_KEY", "fixture");
   const reply = (value: unknown) => ({ choices: [{ message: { content: JSON.stringify(value) } }] });
   vi.mocked(postVision)
-    .mockResolvedValueOnce(reply({ food: [true, false, true] }))
+    .mockResolvedValueOnce(reply({ food: [false, true, false, false, true, false] }))
     .mockResolvedValueOnce(
       reply({
         items: [

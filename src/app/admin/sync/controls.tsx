@@ -152,7 +152,7 @@ export default function Controls({ info, review, vision, local }: Props) {
           <div className="itemline flex-wrap" key={o.id}>
             <Brand store={o.store} />
             <span>
-              {o.brand} {o.name} · {quantity(o.ingredient, o.size)} · {money(o.price)} lei ·{" "}
+              {o.brand} {o.name} · {quantity(o, o.size)} · {money(o.price)} lei ·{" "}
               {Math.round(confidence * 100)}%
             </span>
             {o.source && (

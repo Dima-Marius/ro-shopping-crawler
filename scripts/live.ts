@@ -34,15 +34,10 @@ async function check(store: Store) {
   const discovered = await fetcher(store, url).discover(url, AbortSignal.timeout(discoveryTimeout(store)));
   const day = today();
   const candidates = discovered
-    .filter(
-      (c) =>
-        (!c.validFrom || c.validFrom <= day) &&
-        (!c.validTo || c.validTo >= day) &&
-        !/non.food|scule|unelte|jucării|textile/i.test(c.title),
-    )
+    .filter((c) => (!c.validFrom || c.validFrom <= day) && (!c.validTo || c.validTo >= day))
     .sort((a, b) => Number(!!b.validFrom && !!b.validTo) - Number(!!a.validFrom && !!a.validTo));
   if (!candidates.length)
-    throw Error(discovered.length ? "Niciun catalog alimentar curent" : "Niciun catalog detectat");
+    throw Error(discovered.length ? "Niciun catalog curent" : "Niciun catalog detectat");
   if (!provider && !candidates.some((c) => c.format)) {
     const c = candidates[0];
     const preview = await inspectPage(c, AbortSignal.timeout(15000));
@@ -76,7 +71,7 @@ async function check(store: Store) {
       store,
       "· viitoare, exclusă din total ·",
       o.name,
-      quantity(o.ingredient, o.size),
+      quantity(o, o.size),
       money(o.price),
       o.from,
       o.to,
@@ -95,24 +90,25 @@ async function check(store: Store) {
       money(observed[0].price),
       observed[0].source?.url,
     );
-  if (!prices.length || status !== "OK")
+  if (!prices.length || !["OK", "Parțial"].includes(status))
     throw Error(status + " · " + prices.length + " oferte active cu sursă · " + (run?.message ?? ""));
   console.log(store, prices.length, "oferte active. Verifică prețurile în catalog:");
   console.table(
     prices.map((o) => ({
       marca: o.brand,
       produs: o.name,
-      pachet: quantity(o.ingredient, o.size),
+      pachet: quantity(o, o.size),
       lei: money(o.price),
       anterior: money(o.regular),
-      unitate: money(unitPrice(o)) + " lei/" + priceUnit(o.ingredient),
+      unitate: money(unitPrice(o)) + " lei/" + priceUnit(o),
       deLa: o.from,
       panaLa: o.to,
       pagina: o.source!.page,
     })),
   );
   for (const url of new Set(prices.map((o) => o.source!.url))) console.log(store, "·", url);
-  return prices.length;
+  if (status === "Parțial") console.warn(store, "· Parțial ·", run?.message);
+  return { count: prices.length, partial: status === "Parțial" };
 }
 async function main() {
   const args = process.argv.slice(2);
@@ -128,14 +124,14 @@ async function main() {
     "· SQLite în memorie, fără simulare",
   );
   const results = await Promise.allSettled(selected.map(check));
-  const failures = results.filter((r) => r.status === "rejected").length;
+  const failures = results.filter((r) => r.status === "rejected" || r.value.partial).length;
   results.forEach((r, i) => {
     if (r.status === "rejected")
       console.error(selected[i], r.reason instanceof Error ? r.reason.message : "Eroare");
   });
-  console.log(selected.length - failures + "/" + selected.length + " magazine cu import live reușit.");
+  console.log(selected.length - failures + "/" + selected.length + " surse cu import integral reușit.");
   console.log(
-    results.reduce((sum, r) => sum + (r.status === "fulfilled" ? r.value : 0), 0),
+    results.reduce((sum, r) => sum + (r.status === "fulfilled" ? r.value.count : 0), 0),
     "oferte active verificate automat.",
   );
   const { data, day } = feed({ allowDemo: false, includeObserved: true });

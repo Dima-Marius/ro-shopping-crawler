@@ -3,6 +3,10 @@ import { useState, useEffect, useRef } from "react";
 import {
   LayoutGrid,
   Milk,
+  Wine,
+  Cookie,
+  SprayCan,
+  Package,
   Carrot,
   Beef,
   Wheat,
@@ -21,6 +25,8 @@ import {
 import { Add, Brand, Product, Drawer, PriceSource } from "./common";
 import {
   ingredients,
+  categoryOf,
+  comparable,
   range,
   discount,
   categories,
@@ -34,19 +40,19 @@ import {
 } from "@/lib/catalog";
 import { winners, quantity, unitPrice, priceUnit } from "@/lib/pricing";
 
-const icons = [LayoutGrid, Beef, Milk, Carrot, Wheat, Croissant];
+const icons = [LayoutGrid, Beef, Milk, Carrot, Wheat, Croissant, Wine, Cookie, SprayCan, Package];
 const sorts = ["Reducere maximă", "Preț minim / kg, L, buc", "Expiră curând"];
 const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
 const byPrice = (a: Offer, b: Offer) => unitPrice(a) - unitPrice(b);
 function Rate({ o }: { o: Offer }) {
   return (
     <>
-      {money(unitPrice(o))} lei/{priceUnit(o.ingredient)}
+      {money(unitPrice(o))} lei/{priceUnit(o)}
     </>
   );
 }
 function Compare({ data, o, close }: { data: Offer[]; o: Offer; close: () => void }) {
-  const items = data.filter((x) => x.ingredient === o.ingredient).sort(byPrice);
+  const items = data.filter((x) => comparable(o, x)).sort(byPrice);
   const best = items[0];
   return (
     <Drawer close={close}>
@@ -56,9 +62,9 @@ function Compare({ data, o, close }: { data: Offer[]; o: Offer; close: () => voi
       </h2>
       <div className="compare-top">
         <Product offer={o} />
-        <h2>{ingredients[o.ingredient].name}</h2>
+        <h2>{o.ingredient ? ingredients[o.ingredient].name : o.name}</h2>
         <p>
-          {new Set(items.map((x) => x.store)).size} magazine · Prețuri în lei/{priceUnit(o.ingredient)}
+          {new Set(items.map((x) => x.store)).size} magazine · Prețuri în lei/{priceUnit(o)}
         </p>
       </div>
       {items.map((x) => (
@@ -67,7 +73,7 @@ function Compare({ data, o, close }: { data: Offer[]; o: Offer; close: () => voi
             <Brand store={x.store} />
             {x === best && <small>Cel mai bun preț</small>}
             <p>
-              {x.brand} {x.name} · {quantity(x.ingredient, x.size)}
+              {x.brand} {x.name} · {quantity(x, x.size)}
             </p>
             {!x.observed && <p>Până pe {shortDate(x.to)}</p>}
             {x.observed ? (
@@ -75,7 +81,7 @@ function Compare({ data, o, close }: { data: Offer[]; o: Offer; close: () => voi
             ) : (
               x.source && (
                 <a className="link text-xs" href={x.source.url} target="_blank" rel="noreferrer">
-                  Verifică în catalog · pag. {x.source.page} ↗
+                  Verifică sursa · pag. {x.source.page} ↗
                 </a>
               )
             )}
@@ -94,7 +100,9 @@ function Compare({ data, o, close }: { data: Offer[]; o: Offer; close: () => voi
 }
 export default function Radar({ data: all, day, demo }: { data: Offer[]; day: string; demo: boolean }) {
   const [include, setInclude] = useState(all.every((o) => o.observed));
-  const data = include ? all : all.filter((o) => !o.observed);
+  const [dailyDeals, showDailyDeals] = useState(false);
+  const data = include ? all : all.filter((o) => !o.observed || (dailyDeals && o.price < o.regular));
+  const observedDeals = all.filter((o) => o.observed && o.price < o.regular).length;
   const [category, choose] = useState(0),
     [shops, select] = useState<Store[]>([]),
     [sort, order] = useState(0);
@@ -115,9 +123,11 @@ export default function Radar({ data: all, day, demo }: { data: Offer[]; day: st
   const term = fold(query.trim());
   const list = data.filter(
     (o) =>
-      (!category || ingredients[o.ingredient].category === categories[category]) &&
+      (!category || categoryOf(o) === categories[category]) &&
       (!shops.length || shops.includes(o.store)) &&
-      fold([o.name, o.brand, o.store, ingredients[o.ingredient].name].join(" ")).includes(term),
+      fold([o.name, o.brand, o.store, o.ingredient ? ingredients[o.ingredient].name : ""].join(" ")).includes(
+        term,
+      ),
   );
   list.sort(
     [
@@ -133,6 +143,7 @@ export default function Radar({ data: all, day, demo }: { data: Offer[]; day: st
     order(0);
   }
   const start = startOfWeek(day),
+    end = shift(start, 6),
     shopCount = new Set(data.map((o) => o.store)).size;
   return (
     <>
@@ -141,12 +152,29 @@ export default function Radar({ data: all, day, demo }: { data: Offer[]; day: st
           <h1>Radarul săptămânii</h1>
           <div className="subtitle">
             <CalendarDays size={16} />
-            {range(start, shift(start, 6))} {start.slice(0, 4)}
+            {start.slice(0, 4) === end.slice(0, 4)
+              ? range(start, end)
+              : shortDate(start) + " " + start.slice(0, 4) + " – " + shortDate(end)}{" "}
+            {end.slice(0, 4)}
             <i />
             {data.length} {data.length >= 20 ? "de " : ""}
             {include ? "prețuri" : data.length === 1 ? "ofertă" : "oferte"}
             {demo ? " demo" : ""} · {shopCount} {shopCount === 1 ? "magazin" : "magazine"}
           </div>
+          {observedDeals > 0 && (
+            <label className="price-mode">
+              <input
+                type="checkbox"
+                checked={dailyDeals || include}
+                disabled={include}
+                onChange={(e) => {
+                  showDailyDeals(e.target.checked);
+                  select([]);
+                }}
+              />
+              Include și reducerile observate azi ({observedDeals}), fără perioadă confirmată
+            </label>
+          )}
           {all.some((o) => o.observed) && (
             <label className="price-mode">
               <input
@@ -157,7 +185,7 @@ export default function Radar({ data: all, day, demo }: { data: Offer[]; day: st
                   select([]);
                 }}
               />
-              Include și prețurile online observate azi
+              Include toate prețurile online observate azi
             </label>
           )}
         </div>
@@ -191,13 +219,13 @@ export default function Radar({ data: all, day, demo }: { data: Offer[]; day: st
                 <Icon size={16} />
                 Top {categories[i + 1]}
               </span>
-              <h2>{ingredients[o.ingredient].name}</h2>
+              <h2>{o.ingredient ? ingredients[o.ingredient].name : o.name}</h2>
               <div className="rate">
-                <strong>{money(unitPrice(o))}</strong> lei/{priceUnit(o.ingredient)}
+                <strong>{money(unitPrice(o))}</strong> lei/{priceUnit(o)}
               </div>
               <div className="flex items-center gap-3">
                 <Brand store={o.store} />
-                {!o.observed && <span className="discount">-{discount(o)}%</span>}
+                {o.price < o.regular && <span className="discount">-{discount(o)}%</span>}
               </div>
               <span className="hero-link">
                 <ArrowUpRight size={17} />
@@ -269,19 +297,26 @@ export default function Radar({ data: all, day, demo }: { data: Offer[]; day: st
             />
             <div className="flex justify-between items-center">
               <Brand store={o.store} />
-              {o.observed ? <small>Online</small> : <span className="discount">-{discount(o)}%</span>}
+              {o.price === o.regular ? (
+                <small>Online</small>
+              ) : (
+                <span className="discount">-{discount(o)}%</span>
+              )}
             </div>
             <Product offer={o} />
-            <h3>{o.name}</h3>
+            <h3>
+              {o.brand && !fold(o.name).startsWith(fold(o.brand)) ? o.brand + " " : ""}
+              {o.name}
+            </h3>
             <p>
-              {quantity(o.ingredient, o.size)} <span className="mx-1">·</span> <Rate o={o} />
+              {quantity(o, o.size)} <span className="mx-1">·</span> <Rate o={o} />
             </p>
             <div className="price-row">
               <div>
                 <strong>
                   {money(o.price)} <span>lei</span>
                 </strong>{" "}
-                {!o.observed && <del>{money(o.regular)} lei</del>}
+                {o.price < o.regular && <del>{money(o.regular)} lei</del>}
               </div>
               <Add offer={o} />
             </div>

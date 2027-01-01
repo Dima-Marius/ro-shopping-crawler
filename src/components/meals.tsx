@@ -125,7 +125,7 @@ function Pick({
                     <div>
                       {o.name}
                       <p>
-                        {o.brand} {count} × {quantity(o.ingredient, o.size)} · {money(o.price)} lei/pachet
+                        {o.brand} {count} × {quantity(o, o.size)} · {money(o.price)} lei/pachet
                       </p>
                       <PriceSource offer={o} />
                     </div>

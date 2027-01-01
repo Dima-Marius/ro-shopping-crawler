@@ -2,8 +2,36 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Radar, ChefHat, ShoppingBasket, MapPin, Settings, Check, Plus, Minus, X } from "lucide-react";
-import { type Store, type Offer, stores, demoStores, ingredients, locations, shortDate } from "@/lib/catalog";
+import {
+  Package,
+  Wine,
+  Cookie,
+  SprayCan,
+  Milk,
+  Beef,
+  Carrot,
+  Wheat,
+  Croissant,
+  Radar,
+  ChefHat,
+  ShoppingBasket,
+  MapPin,
+  Settings,
+  Check,
+  Plus,
+  Minus,
+  X,
+} from "lucide-react";
+import {
+  type Store,
+  type Offer,
+  stores,
+  demoStores,
+  categoryOf,
+  ingredients,
+  locations,
+  shortDate,
+} from "@/lib/catalog";
 import type { Line } from "@/lib/pricing";
 
 export function Brand({ store }: { store: Store }) {
@@ -56,6 +84,39 @@ export function PriceSource({ offer: o }: { offer: Offer }) {
   );
 }
 export function Product({ offer }: { offer: Offer }) {
+  const [failed, setFailed] = useState(false);
+  if (offer.imageUrl && !failed)
+    return (
+      <img
+        className="product"
+        alt=""
+        loading="lazy"
+        referrerPolicy="no-referrer"
+        src={offer.imageUrl}
+        onError={() => setFailed(true)}
+      />
+    );
+  if (!offer.ingredient) {
+    const category = categoryOf(offer);
+    const Icon = {
+      Carne: Beef,
+      Lactate: Milk,
+      "Legume & Fructe": Carrot,
+      Cămară: Wheat,
+      Brutărie: Croissant,
+      Băuturi: Wine,
+      Dulciuri: Cookie,
+      "Casă & îngrijire": SprayCan,
+      Altele: Package,
+      Toate: Package,
+    }[category];
+    return (
+      <span aria-hidden className="product category-art">
+        <Icon size={42} strokeWidth={1.5} />
+        {category}
+      </span>
+    );
+  }
   return (
     <img alt="" className="product" src={"/images/item" + ingredients[offer.ingredient].image + ".webp"} />
   );

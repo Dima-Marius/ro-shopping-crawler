@@ -4,6 +4,7 @@ import { today, type Store } from "../catalog";
 export type Catalog = {
   store: Store;
   catalogId: string;
+  warning?: string;
   title: string;
   validFrom: string;
   validTo: string;

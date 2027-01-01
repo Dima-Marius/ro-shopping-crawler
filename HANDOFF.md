@@ -4,13 +4,17 @@ The priority is reliable, fully automated weekly grocery data for Bucharest. Pre
 
 Start with [AGENTS.md](AGENTS.md) and [README.md](README.md). Before editing code, read the relevant installed Next.js guide under `node_modules/next/dist/docs/`. Follow the project's upgrade reminders. The app uses Next.js 16 App Router, TypeScript, Tailwind, Drizzle and SQLite.
 
-## Last verified state
+## Weekly offers across categories
+
+Start with [the 2 January 2027 report](docs/weekly-offers.md). Weekly extraction accepts any product with a verified pack, price pair, source and dates. A nullable ingredient match in `src/lib/recipe-match.ts` serves recipe pricing. Keep the catalog independent of the recipe vocabulary. Unit conversion reads the pack unit directly and supports older saved offers. Offers without a recipe match compare by name, brand and base unit. Undated markdowns have their own homepage toggle and expire at local midnight. The public catalog scope is the priority. Keep recipe selection and shopping lists simple.
+
+## Historical baseline before removing the ingredient filter
 
 On **24 December 2026** the local run expanded the [initial report](docs/live-verification.md) from 19 to **38 verified, active discounts**. Coverage grew from 10/25 ingredients and 1/15 two-serving recipes to **16/25 and 3/15**. An additional 272 online prices observed that day brought the combined feed to **310 prices, 25/25 ingredients and 15/15 recipes**. Counts exclude demos and paid extraction. The production UI reproduced the CLI results, including the 50.96 lei discounts-only omelet and 30.86 lei estimate with observed prices.
 
 The [expanded report](docs/live-expansion.md) links the 19 additional discounts, all basket totals and rollover evidence. All 42 offline tests, type checking, production build and the three-issue Mega Image replay passed. Two on-disk syncs produced the same totals. All 11 contributing sources reported `Neschimbat` on the second run. Full live and persistent CLI commands exited 1 because five sources had no active verified discounts. Local network access worked. Check connectivity again in the deployment environment.
 
-## Retailer evidence and open issues
+## Retailer evidence from December 2026
 
 The active column counts dated discounts only. The store registry includes distinct online channels. Recheck publications and stock before changing parsers.
 
@@ -58,7 +62,7 @@ npm run dev
 - `src/lib/db.ts` owns SQLite tables, default URLs, feed selection, expiry and dashboard history. Persisted source settings survive changes to defaults. Inspect the registry when a local run differs from a fresh checkout. The `storefront` table holds the most recent validated selection per channel, atomically replaced on changes. Daily observations expire at Bucharest midnight. Dated deals follow their own validity windows.
 - Under `src/lib/sync/`, `discovery.ts` handles Lidl and generic sources, `retailers.ts` handles retailer hubs and structured prices, and `auchan.ts` handles Digital Catalogue. `http.ts` checks HTTPS hosts and redirects. `manifest.ts` handles dates and catalog metadata.
 - `storefront.ts` handles online deduplication, product variants, search terms and bounded concurrency. Readers live in `freshful.ts`, `sezamo.ts`, `delivery.ts` and `auchan-online.ts`. Check with `tests/storefront.test.ts` and measure both coverage modes using `scripts/coverage.ts`.
-- `pdf-text.ts` reads PDF labels and coordinates. `prices.ts` matches canonical variants and validates units, reductions, dates and provenance. `vision.ts` contains normalization and optional paid extraction.
+- `pdf-text.ts` reads PDF labels and coordinates. `prices.ts` validates units, reductions, dates and provenance. `vision.ts` contains normalization and optional paid extraction.
 - `src/lib/sync/index.ts` coordinates per-store leases, discovery, extraction, transactional writes and run status. For weekly catalogs a correction at an unchanged URL with identical metadata may evade deduplication. Check this before assuming a parser change will reprocess an existing catalog.
 - `tests/retailers.test.ts` covers parser fixtures. `tests/weekly.test.ts` covers retries and rollover. Other tests cover synchronization, pricing and cron authorization.
 
@@ -71,6 +75,6 @@ Keep the Node server running with writable persistent SQLite storage. External s
 ## Next development priorities
 
 1. **Verify unattended operation.** Check actual cron logs across weekly releases with persistent storage. Watch for downtime, silent format changes and missing prior issues at year boundaries. The Mega Image previous-issue lookup currently stays within the publication year.
-2. **Increase discount coverage.** The nine missing variants are cornichons, garlic, bell peppers, basmati rice, penne rigate, sunflower oil, wholemeal bread, tuna in its own juice and Hass avocado. Focus on reliable labels and dated campaigns. Keep price, quantity and eligibility checks strict.
+2. **Increase discount coverage.** Improve PDF label association, promotion discovery, and detection of incomplete sources. Measure dated offers separately from daily markdowns and plain observations. Keep exact ingredient checks in recipe matching.
 3. **Continue direct Profi discovery.** Use a public retailer or authorized publisher feed if one becomes available. Keep platform observations separate from in-store offers. Verify the next Froo fixed-price match against its actual printed terms.
 4. **Validate and publish.** Run the isolated live checks and persistent sync, including a repeat. Review per-store failures and verify the ingredient and recipe totals in both modes. Keep credentials, SQLite files, downloaded material and build artifacts out of Git.

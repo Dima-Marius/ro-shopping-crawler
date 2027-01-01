@@ -2,10 +2,10 @@ import { z } from "zod";
 import { today } from "../catalog";
 import { iso } from "./manifest";
 import { decimal, fold, validWindow } from "./prices";
-import { collect, onlineId, queries, splitPack, storefront, type Listing, type Text } from "./storefront";
+import { collect, queries, splitPack, storefront, type Listing, type Text } from "./storefront";
 
 const campaign = z.object({
-  code: z.string().regex(/^[a-z0-9-]+$/),
+  code: z.string().regex(/^[a-z0-9_-]+$/),
   startsAt: z.string(),
   endsAt: z.string(),
 });
@@ -18,6 +18,7 @@ const pageSchema = z.object({
   }),
 });
 const product = z.object({
+  image: z.object({ thumbnail: z.object({ default: z.string() }) }).nullish(),
   name: z.string(),
   brand: z.string().nullable(),
   slug: z.string().regex(/^\d+-[a-z0-9-]+$/),
@@ -55,15 +56,16 @@ export function freshfulPage(html: string, code: string, page: number) {
     if (
       !label ||
       !unit ||
+      (label && (/(?:kg|g)$/i.test(label.size) ? "kg" : /l$/i.test(label.size) ? "l" : "buc") !== unit[2]) ||
       !pct ||
       x.activePromotion.code !== code ||
       !html.includes('href="/p/' + x.slug + '"')
     )
       continue;
-    const id = onlineId(label.name, unit[2]);
-    // Exclude frozen foods, ready meals, snacks, baby food, pet food, etc.
-    if (!id || !["1", "2", "3", "4", "8", "9"].includes(x.breadcrumbs[0]?.code)) continue;
     rows.push({
+      imageUrl: x.image?.thumbnail.default,
+      rateUnit: unit[2],
+      skipRecipe: !["1", "2", "3", "4", "8", "9"].includes(x.breadcrumbs[0]?.code),
       ...label,
       brand: x.brand ?? "",
       price: x.price,
@@ -85,13 +87,9 @@ export async function freshful(src: string, get: Text) {
   const all = z.array(campaign).parse(state.find((q) => q.queryKey[0] === "promotions")?.state.data);
   const firstPage = pageSchema.safeParse(state.find((q) => q.queryKey[0] === "promotion")?.state.data);
   const campaigns = all.filter(
-    (p) =>
-      /^(?:promo-campanie-hot|bunatatile-saptamanii|oferte-bacanie|incredible-discounts)\b/.test(p.code) &&
-      !/genius/.test(p.code) &&
-      iso(p.startsAt) <= today() &&
-      today() <= iso(p.endsAt),
+    (p) => !/genius/.test(p.code) && iso(p.startsAt) <= today() && today() <= iso(p.endsAt),
   );
-  if (!campaigns.length || campaigns.length > 8)
+  if (!campaigns.length || campaigns.length > 30)
     throw Error("Freshful · lista campaniilor nu a fost confirmată");
   const rows: Listing[] = [];
   for (const c of campaigns) {

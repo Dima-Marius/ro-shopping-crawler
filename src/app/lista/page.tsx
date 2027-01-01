@@ -30,7 +30,7 @@ export default function List() {
             " · " +
             count +
             " × " +
-            quantity(o.ingredient, o.size) +
+            quantity(o, o.size) +
             " · " +
             money(o.price * count) +
             " lei" +
@@ -99,7 +99,7 @@ export default function List() {
                   <div className="grow">
                     <span className={done ? "line-through" : ""}>{o.name}</span>
                     <p>
-                      {o.brand} {quantity(o.ingredient, o.size)} · {money(o.price)} lei
+                      {o.brand} {quantity(o, o.size)} · {money(o.price)} lei
                     </p>
                     <PriceSource offer={o} />
                     {!active(o, day) && <small>{o.observed ? "Reverifică prețul" : "Ofertă expirată"}</small>}

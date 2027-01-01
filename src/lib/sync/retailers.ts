@@ -1,7 +1,7 @@
 import { today, type Store } from "../catalog";
 import { allowed, load, type Load } from "./http";
 import { iso, printedRange, sha, type Catalog, type CatalogFetcher } from "./manifest";
-import { identify, validWindow, type Price } from "./prices";
+import { validWindow, type Price } from "./prices";
 import { discoverAuchan } from "./auchan";
 import { freshful } from "./freshful";
 import { sezamo } from "./sezamo";
@@ -63,8 +63,7 @@ export function pennyPage(html: string, url: string, page: number) {
   for (const product of values) {
     const slug = field(product, "slug"),
       name = field(product, "name");
-    if (typeof slug !== "string" || !visible.has(slug) || typeof name !== "string" || !identify(name))
-      continue;
+    if (typeof slug !== "string" || !visible.has(slug) || typeof name !== "string") continue;
     const price = field(product, "price"),
       regular = field(price, "regular");
     if (
@@ -102,7 +101,8 @@ export function pennyPage(html: string, url: string, page: number) {
 async function penny(html: string, url: string, getText: (url: string) => Promise<string>) {
   let pages = [url],
     first = html;
-  const category = html.match(/href="(\/categorie\/oferte-[^"?]+)"/i)?.[1];
+  const categories = [...html.matchAll(/href="(\/categorie\/oferte-[^"?]+)"/gi)].map((m) => m[1]);
+  const category = categories.find((c) => c.includes("site-kw-")) ?? categories[0];
   if (category) {
     const root = new URL(category, url).href;
     const group = await getText(root);
@@ -121,6 +121,8 @@ async function penny(html: string, url: string, getText: (url: string) => Promis
   const prices: Price[] = [];
   for (const [i, page] of pages.entries())
     prices.push(...pennyPage(i ? await getText(page) : first, page, i + 1));
+  if (!prices.length && first.includes("data-product-slug") && !first.includes("validityStart"))
+    throw Error("Penny · lista publică nu conține perioadele promoțiilor");
   if (!prices.length) throw Error("Penny · nicio ofertă națională eligibilă");
   const validFrom = prices.map((p) => p.from!).sort()[0],
     validTo = prices
@@ -189,7 +191,7 @@ export function carrefourPage(text: string, page: number): Price[] {
     /(?:^|\n)-(\d{1,2})%\s+(\d{1,3})(?:LEI| )?(\d\d)(?:\s+LEI)?\s+(\d{1,3}) ?(\d\d)\s+LEI\s+([^\d%\n]+(?:\n[^\d%\n]+){0,2})\s+(\d+(?:[.,]\d+)?\s*(?:kg|g|ml|L|buc))(?=\s*(?:\n|$))/gi,
   )) {
     const name = m[6].replace(/\s+/g, " ").trim();
-    if (identify(name))
+    if (name)
       rows.push({
         name,
         price: Number(m[4] + m[5]) / 100,
@@ -210,17 +212,15 @@ async function carrefour(html: string, getText: (url: string) => Promise<string>
       row.status !== 1 ||
       row.store_type_id !== 1 ||
       !row.regions?.includes("bucuresti") ||
-      !/\bfood\b|alimentar|săptămân|hipermarket/i.test(row.title) ||
-      /non.?food/i.test(row.title)
+      !row.catalog_link
     )
       continue;
     const validFrom = iso(row.start_date),
       validTo = iso(row.end_date);
-    if (!validWindow({ validFrom, validTo }) || validTo < today() || found.length >= 3) continue;
+    if (!validWindow({ validFrom, validTo }) || validTo < today()) continue;
     const url = row.catalog_link,
       pub = publication(await getText(url));
-    if (String(pub.id) !== String(row.id_publitas) || pub.numPages > 100)
-      throw Error("Catalog Carrefour neconfirmat");
+    if (String(pub.id) !== String(row.id_publitas) || pub.numPages > 100) continue;
     const api = new URL("/" + pub.slug + "/spreads.json", url);
     api.searchParams.set("version", pub.cacheToken);
     const spreads = JSON.parse(await getText(api.href));
@@ -258,7 +258,11 @@ export function froo(html: string, url: string) {
   const window = printedRange(dates[0].replace("&#8211;", "–").replace(/\b(\d)\./g, "0$1."));
   if (!window) throw Error("Froo · perioadă invalidă");
   const prices: Price[] = [];
-  for (const card of section.split(dates[0])[0].split('<div class="product-item">').slice(1)) {
+  for (const card of section
+    .split(dates[0])[0]
+    .replace(/<style[\s\S]*?<\/style>/g, "")
+    .split('<div class="product-item">')
+    .slice(1)) {
     if (
       !card.includes("product-price--has-promotion-price") ||
       /product-price__from|has-app-price|de la:|cupon|card|al doilea|\d\s*\+\s*\d/i.test(card)
@@ -272,10 +276,11 @@ export function froo(html: string, url: string) {
       const cents = card.match(new RegExp(prefix + 'decimal">\\s*(\\d\\d)\\s*<'))?.[1];
       return Number(whole + "." + cents);
     };
-    if (name && size && pct && identify(name))
+    if (name && size && pct)
       prices.push({
         name,
-        size,
+        size: size.trim().replace(/\/caserolă$/i, ""),
+        imageUrl: card.match(/data-lazy-src="(https:\/\/froo\.ro\/app\/uploads\/[^"]+)"/)?.[1],
         percent: Number(pct),
         page: 1,
         url,

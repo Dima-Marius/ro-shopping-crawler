@@ -1,4 +1,4 @@
-import { ingredients, stores, type Id, type Offer, type Store, type Unit } from "../catalog";
+import { offerUnit, ingredients, stores, type Id, type Offer, type Store, type Unit } from "../catalog";
 
 export function normalize(quantity: number, unit: Unit | "kg" | "L") {
   const base = unit === "kg" ? "g" : unit === "L" ? "ml" : unit;
@@ -6,12 +6,12 @@ export function normalize(quantity: number, unit: Unit | "kg" | "L") {
   if (!Number.isSafeInteger(size) || size <= 0) throw Error("Cantitate invalidă");
   return { size, unit: base };
 }
-export const priceUnit = (id: Id) => ({ g: "kg", ml: "L", buc: "buc" })[ingredients[id].unit];
+export const priceUnit = (id: Id | Offer) =>
+  ({ g: "kg", ml: "L", buc: "buc" })[typeof id === "string" ? ingredients[id].unit : offerUnit(id)];
 // Keep the full ratio for ordering. Round only when formatting for display.
-export const unitPrice = (o: Offer) =>
-  (o.price * (ingredients[o.ingredient].unit === "buc" ? 1 : 1000)) / o.size;
-export function quantity(id: Id, size: number) {
-  const unit = ingredients[id].unit;
+export const unitPrice = (o: Offer) => (o.price * (offerUnit(o) === "buc" ? 1 : 1000)) / o.size;
+export function quantity(id: Id | Offer, size: number) {
+  const unit = typeof id === "string" ? ingredients[id].unit : offerUnit(id);
   return size >= 1000 && unit !== "buc"
     ? String(size / 1000).replace(".", ",") + " " + priceUnit(id)
     : size + " " + unit;
@@ -23,6 +23,7 @@ export function packs(need: number, size: number) {
 export function winners(offers: Offer[]) {
   const map = new Map<Id, Offer>();
   for (const offer of offers) {
+    if (!offer.ingredient) continue;
     const best = map.get(offer.ingredient);
     if (!best || unitPrice(offer) < unitPrice(best)) map.set(offer.ingredient, offer);
   }

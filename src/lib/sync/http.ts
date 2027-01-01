@@ -53,7 +53,7 @@ export const load: Load = async (store, url, signal, max = 8_000_000) => {
           redirect: "manual",
           headers: { accept: "application/json, text/html, image/*, application/pdf, */*" },
         });
-        if (response.status < 500 && response.status !== 429) break;
+        if (response.status < 500) break;
         await response.body?.cancel();
         throw Error("HTTP " + response.status);
       } catch (e) {

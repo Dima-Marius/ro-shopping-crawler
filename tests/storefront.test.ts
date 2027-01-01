@@ -1,11 +1,13 @@
+import { comparable, categoryOf } from "../src/lib/catalog";
+import { optimize, unitPrice, quantity } from "../src/lib/pricing";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { today, shift, type Store } from "../src/lib/catalog";
 import { feed } from "../src/lib/db";
 import { syncStore } from "../src/lib/sync";
 import { freshful, freshfulPage } from "../src/lib/sync/freshful";
 import { sezamoPage } from "../src/lib/sync/sezamo";
-import { bringoPage, woltPage } from "../src/lib/sync/delivery";
-import { vegetablePage } from "../src/lib/sync/auchan-online";
+import { bringoDeals, bringoPage, woltPage } from "../src/lib/sync/delivery";
+import { auchanPromotions, vegetablePage } from "../src/lib/sync/auchan-online";
 import { onlineId, splitPack, storefront } from "../src/lib/sync/storefront";
 import { froo } from "../src/lib/sync/retailers";
 import { checked, observedPrice } from "../src/lib/sync/prices";
@@ -71,6 +73,15 @@ it("follows the advertised Freshful campaign pages and accepts only single-unit 
     regular: 899,
     source: { url: "https://www.freshful.ro/p/123-ovaz", page: 2 },
   });
+  const [granola] = freshfulPage(
+    freshPage(1, [{ ...oats, name: "Granola din fulgi de ovăz 500g" }]),
+    campaign.code,
+    1,
+  ).rows;
+  if (!("regular" in granola)) throw Error("missing sale");
+  expect(
+    checked({ ...c, validFrom: campaign.startsAt, validTo: campaign.endsAt }, granola)?.data,
+  ).toMatchObject({ ingredient: null, unit: "g", size: 500 });
   const bad = [
     { isAvailable: false },
     { maxAvailableQuantity: 0 },
@@ -78,7 +89,7 @@ it("follows the advertised Freshful campaign pages and accepts only single-unit 
     { geniusPrice: 5 },
     { bmsmInfo: { quantity: 2 } },
     { activePromotion: { ...oats.activePromotion, code: "other" } },
-    { name: "Granola din fulgi de ovăz 500g" },
+
     { unitPriceLabel: "13,98 Lei/l" },
   ];
   expect(
@@ -318,4 +329,100 @@ it("isolates daily observations, corrects the same SKU, and expires observations
   vi.setSystemTime(new Date("2026-12-24T22:00:00Z"));
   expect(all().map((o) => o.price)).toEqual([1426]);
   expect(coverage(all(), shift(today(), 8)).all.prices).toBe(0);
+});
+
+it("publishes unrelated products without treating them as recipe ingredients or comparable to one another", async () => {
+  const src = "https://www.freshful.ro/oferte";
+  const price = {
+    name: "Cafea boabe",
+    size: "250 g",
+    price: 15,
+    regular: 20,
+    percent: 25,
+    page: 1,
+    from: today(),
+    to: shift(today(), 2),
+    url: "https://www.freshful.ro/p/1-cafea",
+  };
+  const c = storefront("Freshful", src, [
+    price,
+    { ...price, name: "Detergent lichid", size: "1 L", url: "https://www.freshful.ro/p/2-detergent" },
+  ]);
+  expect(await syncStore("Freshful", { liveOnly: true, discover: async () => [c] })).toBe("OK");
+  const items = feed({ allowDemo: false }).data.filter((o) => o.store === "Freshful");
+  expect(items).toHaveLength(2);
+  expect(items.map(categoryOf)).toEqual(["Băuturi", "Casă & îngrijire"]);
+  expect(items[0].ingredient).toBeNull();
+  expect(comparable(items[0], items[1])).toBe(false);
+  expect(comparable(items[0], { ...items[0], store: "Lidl", size: 500 })).toBe(true);
+  expect(unitPrice(items[0])).toBe(6000);
+  expect(quantity(items[1], items[1].size)).toBe("1 L");
+  expect(coverage(items, today()).deals).toMatchObject({ prices: 2, ingredients: 0, baskets: [] });
+  expect(optimize({ ovaz: 100 }, items).split).toBeUndefined();
+});
+it("checks Bringo's displayed discount against the SKU and keeps undated price cuts out of weekly deals", () => {
+  const html =
+    'Splaiul Independentei 210-210B, Bucuresti <div class="box-product" data-cnstrc-item-name="Cafea 250g" data-cnstrc-item-price="15"><a href="/ro/carrefour_orhideea/products/p/42"><div class="discount-percentage">-25%</div>"storeName": "Carrefour Orhideea"<div class="bringo-product-price">15,00 RON</div><button class="js-add-to-cart-btn" data-product-id="42">items: {"item_name":"Cafea 250g","currency":"RON","item_id":42,"price":1500,"initial_price":2000,"discount":500,"discount_rate":"25%"}\n';
+  const [p] = bringoDeals(html, 2);
+  const c = storefront("Bringo", "https://www.bringo.ro/", [p]);
+  const o = observedPrice(c, p, today())!;
+  expect(o).toMatchObject({ ingredient: null, observed: true, regular: 2000, price: 1500, to: today() });
+  expect(coverage([o], today()).deals.prices).toBe(0);
+  expect(coverage([o], shift(today(), 1)).all.prices).toBe(0);
+  for (const bad of [
+    html.replace("-25%", "-50%"),
+    html.replace("1500", "1200"),
+    html.replace("<button", '<button data-type="AFG"'),
+  ])
+    expect(bringoDeals(bad, 2)).toEqual([]);
+});
+
+it("imports Auchan public markdowns, rejecting club prices and ignoring sentinel expiry dates", () => {
+  const offer = {
+    IsAvailable: true,
+    AvailableQuantity: 5,
+    Price: 10,
+    ListPrice: 20,
+    PriceWithoutDiscount: 10,
+    DiscountHighLight: [],
+    Teasers: [],
+    PromotionTeasers: [],
+    PriceValidUntil: "2099-12-31",
+  };
+  const product = (patch: object) => ({
+    productName: "Pasta de dinti, 75 ml",
+    link: "https://www.auchan.ro/pasta-de-dinti/p",
+    productClusters: { "4566": "Categorie Promotii" },
+    categories: ["/Ingrijire personala/"],
+    "Nume unitate": ["l"],
+    "Cantitate unitate": ["0.075"],
+    items: [
+      {
+        measurementUnit: "un",
+        unitMultiplier: 1,
+        sellers: [{ sellerName: "Auchan Romania", commertialOffer: { ...offer, ...patch } }],
+      },
+    ],
+  });
+  const rows = auchanPromotions(
+    [
+      {},
+      { DiscountHighLight: ["MyCLUB"] },
+      { PriceWithoutDiscount: 20 },
+      { AvailableQuantity: 0 },
+      { ListPrice: 10 },
+    ].map(product),
+    1,
+  );
+  expect(rows).toHaveLength(1);
+  const c = storefront("Auchan online", "https://www.auchan.ro/", rows);
+  expect(observedPrice(c, rows[0], today())).toMatchObject({
+    name: "Pasta de dinti",
+    ingredient: null,
+    size: 75,
+    price: 1000,
+    regular: 2000,
+    observed: true,
+    to: today(),
+  });
 });

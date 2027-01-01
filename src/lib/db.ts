@@ -2,7 +2,7 @@ import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { sqliteTable, text, integer, real } from "drizzle-orm/sqlite-core";
 import { and, desc, eq, gte, lte, lt, inArray } from "drizzle-orm";
-import { active, stores, today, zone, type Store, type Offer } from "./catalog";
+import { offerUnit, active, stores, today, zone, type Store, type Offer } from "./catalog";
 import { seedOffers } from "./seed";
 
 const defaults: Record<Store, string> = {
@@ -124,7 +124,26 @@ export function feed({ allowDemo = true, includeObserved = false } = {}) {
     .all()
     .flatMap((s) => s.data)
     .filter((o) => !o.demo && active(o, day) && (includeObserved || !o.observed));
-  const live = [...data.filter((o) => !o.demo), ...online];
+  // Reprocessing an existing flyer after a parser upgrade can encounter
+  // legacy ingredient-only rows. Prefer the new row for the same price tag.
+  const unique = new Map<string, Offer>();
+  for (const o of data) {
+    if (o.demo) continue;
+    const key = JSON.stringify([
+      o.store,
+      o.source?.url,
+      o.brand,
+      o.name.replace(/[, ]+$/, ""),
+      offerUnit(o),
+      o.size,
+      o.price,
+      o.regular,
+      o.from,
+      o.to,
+    ]);
+    if (o.unit || !unique.has(key)) unique.set(key, o);
+  }
+  const live = [...unique.values(), ...online];
   if (live.length || !allowDemo) return { data: live, day, demo: false };
   if (shared.seedDay !== day) {
     seed(day);

@@ -130,7 +130,9 @@ it("requires the vine label and uses the date on the facing page", () => {
     to: "2026-12-24",
   });
   left.words.splice(3, 1);
-  expect(lidlPage(sample, left, right)).toEqual([]);
+  expect(lidlPage(sample, left, right)).toMatchObject([
+    { data: { name: "Roșii cherry", ingredient: null, unit: "g" } },
+  ]);
 });
 it("rejects impossible dates and resolves a range spanning New Year", () => {
   expect(printedRange("28.12 – 03.01.2027")).toEqual({ validFrom: "2026-12-28", validTo: "2027-01-03" });

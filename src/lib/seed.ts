@@ -27,7 +27,7 @@ const prices: Record<Id, [number, number, number, number, string]> = {
   ovaz: [500, 349, 4, 32, "Crownfield"],
   smantana: [400, 649, 3, 30, "Covalact"],
 };
-export function seedOffers(day: string): Offer[] {
+export function seedOffers(day: string): (Offer & { ingredient: Id })[] {
   return ids.flatMap((id, i) =>
     demoStores.map((store, s) => {
       const [base, min, winner, pct, brand] = prices[id];
