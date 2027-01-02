@@ -100,7 +100,10 @@ export default function Controls({ info, review, vision, local }: Props) {
     <>
       <div className="heading">
         <div>
-          <h1>Sincronizare cataloage</h1>
+          <div className="eyebrow">Administrare</div>
+          <h1>
+            Sincronizare <em>cataloage</em>
+          </h1>
           <p className="subtitle">
             București · Vision: {vision} · Programare {local ? "locală" : "externă"}
           </p>
@@ -121,10 +124,10 @@ export default function Controls({ info, review, vision, local }: Props) {
           }
         >
           <RefreshCw className={pending ? "animate-spin" : ""} size={18} />
-          {pending ? "Se sincronizează…" : "Sincronizează Acum"}
+          {pending ? "Se sincronizează…" : "Sincronizează acum"}
         </button>
       </div>
-      <div className="panel box mb-6">
+      <div className="schedule box mb-6">
         <h3 className="flex items-center gap-2 mb-2">
           <CalendarDays size={18} />
           Program săptămânal · 07:00
@@ -144,7 +147,7 @@ export default function Controls({ info, review, vision, local }: Props) {
           {message}
         </div>
       </div>
-      <div className="meals items-start">
+      <div className="sources items-start">
         {info.map((source) => (
           <Source key={source.store} source={source} />
         ))}

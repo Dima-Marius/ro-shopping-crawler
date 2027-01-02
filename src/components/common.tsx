@@ -1,6 +1,5 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Package,
@@ -12,11 +11,6 @@ import {
   Carrot,
   Wheat,
   Croissant,
-  Radar,
-  ChefHat,
-  ShoppingBasket,
-  MapPin,
-  Settings,
   Check,
   Plus,
   Minus,
@@ -97,6 +91,8 @@ export function Product({ offer }: { offer: Offer }) {
       />
     );
   if (!offer.ingredient) {
+    if (/\bro[sș]ii cherry\b/i.test(offer.name))
+      return <img alt="" className="product" src="/images/hero2.webp" />;
     const category = categoryOf(offer);
     const Icon = {
       Carne: Beef,
@@ -132,7 +128,6 @@ const ListContext = createContext<Cart | null>(null);
 export const useList = () => useContext(ListContext)!;
 const storage = "cosul:list:v1";
 export function Shell({ children }: { children: ReactNode }) {
-  const path = usePathname();
   const [list, set] = useState<Entry[]>([]);
   const [notice, notify] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -145,8 +140,12 @@ export function Shell({ children }: { children: ReactNode }) {
             data.filter(
               (l) =>
                 l?.offer &&
-                Object.hasOwn(ingredients, l.offer.ingredient) &&
+                (l.offer.ingredient == null
+                  ? ["g", "ml", "buc"].includes(l.offer.unit)
+                  : Object.hasOwn(ingredients, l.offer.ingredient)) &&
                 stores.includes(l.offer.store) &&
+                typeof l.offer.name === "string" &&
+                Number.isSafeInteger(l.count) &&
                 l.count > 0,
             ),
           );
@@ -186,52 +185,9 @@ export function Shell({ children }: { children: ReactNode }) {
         .filter((l) => l.count > 0),
     );
   }
-  const count = list.reduce((n, l) => n + l.count, 0);
   return (
     <ListContext.Provider value={{ list, add, change, clear: () => save([]) }}>
-      <header>
-        <div className="wrap header-inner">
-          <Link href="/" className="wordmark">
-            <img width="42" height="42" src="/basket.svg" alt="" />
-            <span>
-              Coșul <strong>Inteligent</strong>
-            </span>
-          </Link>
-          <nav>
-            <Link href="/" aria-current={path === "/" ? "page" : undefined}>
-              <Radar />
-              Radar oferte
-            </Link>
-            <Link href="/retete" aria-current={path.startsWith("/retete") ? "page" : undefined}>
-              <ChefHat />
-              Rețete
-            </Link>
-            <Link className="mobile" href="/lista" aria-current={path === "/lista" ? "page" : undefined}>
-              <ShoppingBasket />
-              Lista mea ({count})
-            </Link>
-          </nav>
-          <div className="actions">
-            <span className="place">
-              <MapPin size={17} />
-              București
-            </span>
-            <Link
-              className="settings"
-              href="/admin/sync"
-              aria-label="Administrare sincronizare"
-              title="Administrare sincronizare"
-            >
-              <Settings size={20} />
-            </Link>
-            <Link className="primary desktop" href="/lista">
-              <ShoppingBasket size={19} />
-              Lista mea <b>{count}</b>
-            </Link>
-          </div>
-        </div>
-      </header>
-      <main className="wrap">{children}</main>
+      {children}
       {notice && (
         <div className="toast" role="status">
           <Check size={18} />
@@ -283,7 +239,15 @@ export function Add({ offer }: { offer: Offer }) {
     </button>
   );
 }
-export function Drawer({ close, children }: { close: () => void; children: ReactNode }) {
+export function Drawer({
+  close,
+  children,
+  label,
+}: {
+  close: () => void;
+  children: ReactNode;
+  label: string;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = dialog.current!;
@@ -298,7 +262,7 @@ export function Drawer({ close, children }: { close: () => void; children: React
     <dialog
       ref={dialog}
       onCancel={close}
-      aria-label="Comparație prețuri"
+      aria-label={label}
       onClick={(e) => {
         if (e.target === dialog.current) close();
       }}

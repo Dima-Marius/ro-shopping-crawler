@@ -1,28 +1,9 @@
 "use client";
-import { useState, useEffect, useRef } from "react";
-import {
-  LayoutGrid,
-  Milk,
-  Wine,
-  Cookie,
-  SprayCan,
-  Package,
-  Carrot,
-  Beef,
-  Wheat,
-  Croissant,
-  CalendarDays,
-  Search,
-  ArrowDownWideNarrow,
-  ChevronDown,
-  X,
-  Check,
-  ChartNoAxesColumn,
-  Store as Shop,
-  Clock3,
-  ArrowUpRight,
-} from "lucide-react";
+import { useMemo, useState } from "react";
+import { ArrowUpDown, ChevronDown, SlidersHorizontal, X } from "lucide-react";
 import { Add, Brand, Product, Drawer, PriceSource } from "./common";
+import { PageFrame, Masthead } from "./page-frame";
+import { fold, offerTitle, searchText, weeklySelection } from "@/lib/weekly-selection";
 import {
   ingredients,
   categoryOf,
@@ -38,11 +19,20 @@ import {
   type Store,
   type Offer,
 } from "@/lib/catalog";
-import { winners, quantity, unitPrice, priceUnit } from "@/lib/pricing";
+import { quantity, unitPrice, priceUnit } from "@/lib/pricing";
 
-const icons = [LayoutGrid, Beef, Milk, Carrot, Wheat, Croissant, Wine, Cookie, SprayCan, Package];
-const sorts = ["Reducere maximă", "Preț minim / kg, L, buc", "Expiră curând"];
-const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+const sorts = [
+  "Selecția săptămânii",
+  "Reducere maximă",
+  "Preț crescător",
+  "Preț minim / kg, L, buc",
+  "Expiră curând",
+];
+const sections = ["Toate", "Legume & Fructe", "Lactate", "Carne", "Cămară"] as const;
+type Category = (typeof categories)[number];
+function categoryLabel(c: Category) {
+  return c === "Legume & Fructe" ? "Fructe și legume" : c === "Lactate" ? "Lactate și ouă" : c;
+}
 const byPrice = (a: Offer, b: Offer) => unitPrice(a) - unitPrice(b);
 function Rate({ o }: { o: Offer }) {
   return (
@@ -55,28 +45,30 @@ function Compare({ data, o, close }: { data: Offer[]; o: Offer; close: () => voi
   const items = data.filter((x) => comparable(o, x)).sort(byPrice);
   const best = items[0];
   return (
-    <Drawer close={close}>
-      <h2 className="flex items-center gap-2">
-        <ChartNoAxesColumn />
-        Compară prețuri
-      </h2>
+    <Drawer close={close} label="Comparație prețuri">
+      <div className="eyebrow">{items.length > 1 ? "Compară prețuri" : "Detalii produs"}</div>
       <div className="compare-top">
         <Product offer={o} />
         <h2>{o.ingredient ? ingredients[o.ingredient].name : o.name}</h2>
         <p>
-          {new Set(items.map((x) => x.store)).size} magazine · Prețuri în lei/
+          Prețuri în lei/
           {priceUnit(o)}
         </p>
       </div>
       {items.map((x) => (
-        <div key={x.id} className={"compare-row " + (x === best ? "best" : "")}>
+        <div key={x.id} className={"compare-row " + (items.length > 1 && x === best ? "best" : "")}>
           <div className="grow">
             <Brand store={x.store} />
-            {x === best && <small>Cel mai bun preț</small>}
+            {items.length > 1 && x === best && <small>Cel mai bun preț</small>}
             <p>
-              {x.brand} {x.name} · {quantity(x, x.size)}
+              {offerTitle(x)} · {quantity(x, x.size)}
             </p>
-            {!x.observed && <p>Până pe {shortDate(x.to)}</p>}
+            {!x.observed && (
+              <p>
+                {range(x.from, x.to)}
+                {x.price === x.regular ? " · Preț de catalog" : ""}
+              </p>
+            )}
             {x.observed ? (
               <PriceSource offer={x} />
             ) : (
@@ -99,159 +91,187 @@ function Compare({ data, o, close }: { data: Offer[]; o: Offer; close: () => voi
     </Drawer>
   );
 }
+function Deal({ o, show }: { o: Offer; show: () => void }) {
+  const title = offerTitle(o);
+  return (
+    <article className="deal">
+      <div className="photo">
+        <Product offer={o} />
+        {o.price < o.regular ? (
+          <span className="sale">−{discount(o)}%</span>
+        ) : (
+          <span className="fixed-price">{o.observed ? "Online" : "Preț de catalog"}</span>
+        )}
+      </div>
+      <div className="store-line">
+        <Brand store={o.store} />
+        <small>{o.observed ? "Observat azi" : "până pe " + shortDate(o.to) + "."}</small>
+      </div>
+      <h2>
+        <button
+          className="details"
+          onClick={show}
+          title={title}
+          aria-label={"Compară " + title + " la " + o.store}
+        >
+          <span>{title}</span>
+        </button>
+      </h2>
+      <p>
+        {quantity(o, o.size)}
+        {unitPrice(o) !== o.price && (
+          <>
+            {" "}
+            · <Rate o={o} />
+          </>
+        )}
+      </p>
+      <div className="price-row">
+        <div className="price">
+          <strong>{money(o.price)}</strong> lei
+          {o.price < o.regular && <del>{money(o.regular)}</del>}
+        </div>
+        <Add offer={o} />
+      </div>
+    </article>
+  );
+}
+
+type Mode = "weekly" | "deals" | "all";
+function period(day: string) {
+  const start = startOfWeek(day),
+    end = shift(start, 6);
+  const format = (d: string) =>
+    new Date(d).toLocaleDateString("ro-RO", { day: "numeric", month: "long", timeZone: "UTC" });
+  return (
+    (start.slice(0, 7) === end.slice(0, 7) ? Number(start.slice(-2)) : format(start)) + " – " + format(end)
+  );
+}
+
 export default function Radar({ data: all, day, demo }: { data: Offer[]; day: string; demo: boolean }) {
-  const [include, setInclude] = useState(all.every((o) => o.observed));
-  const [dailyDeals, showDailyDeals] = useState(false);
-  const data = include ? all : all.filter((o) => !o.observed || (dailyDeals && o.price < o.regular));
-  const observedDeals = all.filter((o) => o.observed && o.price < o.regular).length;
-  const [category, choose] = useState(0),
-    [shops, select] = useState<Store[]>([]),
-    [sort, order] = useState(0);
-  const [query, search] = useState(""),
-    [selected, show] = useState<Offer>(),
-    [limit, more] = useState(24);
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    function focus(e: KeyboardEvent) {
-      if (e.key === "/" && !selected && document.activeElement !== input.current) {
-        e.preventDefault();
-        input.current?.focus();
-      }
-    }
-    window.addEventListener("keydown", focus);
-    return () => window.removeEventListener("keydown", focus);
-  }, [selected]);
+  const initialMode = all.length > 0 && all.every((o) => o.observed) ? "all" : "weekly";
+  const [mode, setMode] = useState<Mode>(initialMode);
+  const [category, choose] = useState<Category>("Toate");
+  const [shops, select] = useState<Store[]>([]);
+  const [sort, order] = useState(0);
+  const [query, search] = useState("");
+  const [selected, show] = useState<Offer>();
+  const [filters, open] = useState(false);
+  const [limit, more] = useState(24);
+  const observedDeals = useMemo(() => all.filter((o) => o.observed && o.price < o.regular).length, [all]);
+  const data = useMemo(
+    () => all.filter((o) => !o.observed || mode === "all" || (mode === "deals" && o.price < o.regular)),
+    [all, mode],
+  );
+  const available = useMemo(() => stores.filter((s) => data.some((o) => o.store === s)), [data]);
   const term = fold(query.trim());
-  const list = data.filter(
-    (o) =>
-      (!category || categoryOf(o) === categories[category]) &&
-      (!shops.length || shops.includes(o.store)) &&
-      fold([o.name, o.brand, o.store, o.ingredient ? ingredients[o.ingredient].name : ""].join(" ")).includes(
-        term,
-      ),
-  );
-  list.sort(
-    [
-      (a: Offer, b: Offer) => discount(b) - discount(a),
-      byPrice,
-      (a: Offer, b: Offer) => a.to.localeCompare(b.to),
-    ][sort],
-  );
+  const list = useMemo(() => {
+    const filtered = data.filter(
+      (o) =>
+        (category === "Toate" || categoryOf(o) === category) &&
+        (!shops.length || shops.includes(o.store)) &&
+        (!term || searchText(o).includes(term)),
+    );
+    switch (sort) {
+      case 1:
+        return filtered.sort((a, b) => discount(b) - discount(a));
+      case 2:
+        return filtered.sort((a, b) => a.price - b.price);
+      case 3:
+        return filtered.sort(byPrice);
+      case 4:
+        return filtered.sort((a, b) => a.to.localeCompare(b.to));
+      default:
+        return weeklySelection(filtered);
+    }
+  }, [category, data, shops, sort, term]);
   function reset() {
-    choose(0);
+    choose("Toate");
     search("");
     select([]);
     order(0);
+    setMode(initialMode);
+    more(24);
   }
-  const start = startOfWeek(day),
-    end = shift(start, 6),
-    shopCount = new Set(data.map((o) => o.store)).size;
+  const shopCount = useMemo(() => new Set(list.map((o) => o.store)).size, [list]);
+  const changed = !!(category !== "Toate" || shops.length || term || sort || mode !== initialMode);
+  const other = !sections.some((c) => c === category);
+  const changeMode = (m: Mode) => {
+    setMode(m);
+    select([]);
+    more(24);
+  };
   return (
-    <>
-      <div className="heading">
-        <div>
-          <h1>Radarul săptămânii</h1>
-          <div className="subtitle">
-            <CalendarDays size={16} />
-            {start.slice(0, 4) === end.slice(0, 4)
-              ? range(start, end)
-              : shortDate(start) + " " + start.slice(0, 4) + " – " + shortDate(end)}{" "}
-            {end.slice(0, 4)}
-            <i />
-            {data.length} {data.length >= 20 ? "de " : ""}
-            {include ? "prețuri" : data.length === 1 ? "ofertă" : "oferte"}
-            {demo ? " demo" : ""} · {shopCount} {shopCount === 1 ? "magazin" : "magazine"}
-          </div>
-          {observedDeals > 0 && (
-            <label className="price-mode">
-              <input
-                type="checkbox"
-                checked={dailyDeals || include}
-                disabled={include}
-                onChange={(e) => {
-                  showDailyDeals(e.target.checked);
-                  select([]);
-                }}
-              />
-              Include și reducerile observate azi ({observedDeals}), fără perioadă confirmată
-            </label>
-          )}
-          {all.some((o) => o.observed) && (
-            <label className="price-mode">
-              <input
-                type="checkbox"
-                checked={include}
-                onChange={(e) => {
-                  setInclude(e.target.checked);
-                  select([]);
-                }}
-              />
-              Include toate prețurile online observate azi
-            </label>
-          )}
-        </div>
-        <div className="search">
-          <Search size={20} />
-          <input
-            aria-label="Caută produse"
-            type="text"
-            placeholder="Caută produse sau magazine..."
-            ref={input}
-            value={query}
-            onChange={(e) => search(e.target.value)}
-          />
-          {query ? (
-            <button aria-label="Șterge căutarea" onClick={() => search("")}>
-              <X size={18} />
-            </button>
-          ) : (
-            <kbd>/</kbd>
-          )}
-        </div>
-      </div>
-      <div className="highlights">
-        {winners(data).map((o, i) => {
-          if (!o) return null;
-          const Icon = icons[i + 1];
-          return (
-            <button key={o.id} className={"hero hero" + i} onClick={() => show(o)}>
-              <img alt="" src={"/images/hero" + i + ".webp"} />
-              <span className="kicker">
-                <Icon size={16} />
-                Top {categories[i + 1]}
-              </span>
-              <h2>{o.ingredient ? ingredients[o.ingredient].name : o.name}</h2>
-              <div className="rate">
-                <strong>{money(unitPrice(o))}</strong> lei/{priceUnit(o)}
-              </div>
-              <div className="flex items-center gap-3">
-                <Brand store={o.store} />
-                {o.price < o.regular && <span className="discount">-{discount(o)}%</span>}
-              </div>
-              <span className="hero-link">
-                <ArrowUpRight size={17} />
-              </span>
-            </button>
-          );
-        })}
-      </div>
-      <div className="tabs-row">
+    <PageFrame
+      search={{
+        query,
+        placeholder: "Caută produse sau magazine",
+        onChange: (q) => {
+          search(q);
+          more(24);
+        },
+      }}
+    >
+      <Masthead
+        title={initialMode === "all" ? "Prețurile" : "Ofertele"}
+        emphasis={initialMode === "all" ? "de azi" : "săptămânii"}
+        issue={(demo ? "Demo · " : "") + period(day)}
+      />
+      <div className="tools">
         <div className="tabs">
-          {categories.map((name, i) => {
-            const Icon = icons[i];
-            return (
-              <button key={name} onClick={() => choose(i)} aria-pressed={i === category}>
-                <Icon size={18} />
-                {name}
-              </button>
-            );
-          })}
+          {sections.map((c) => (
+            <button
+              key={c}
+              aria-pressed={category === c}
+              onClick={() => {
+                choose(c);
+                more(24);
+              }}
+            >
+              {categoryLabel(c)}
+            </button>
+          ))}
         </div>
-        <label className="sort">
-          <ArrowDownWideNarrow size={18} />
-          {sorts[sort]}
+        <label className={"sel category" + (other ? " active" : "")}>
+          <span className="large-cat">{other ? categoryLabel(category) : "Alte categorii"}</span>
+          <span className="small-cat">{categoryLabel(category)}</span>
           <ChevronDown size={16} />
-          <select aria-label="Sortează ofertele" value={sort} onChange={(e) => order(+e.target.value)}>
+          <select
+            aria-label="Categorii"
+            value={category}
+            onChange={(e) => {
+              choose(e.target.value as Category);
+              more(24);
+            }}
+          >
+            {categories.map((c) => (
+              <option key={c} value={c}>
+                {categoryLabel(c)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          className={"sel filter" + (shops.length || mode !== "weekly" ? " active" : "")}
+          onClick={() => open(true)}
+          aria-haspopup="dialog"
+        >
+          <SlidersHorizontal size={17} />
+          {shops.length ? "Magazine (" + shops.length + ")" : "Magazine"}
+          <ChevronDown size={16} />
+        </button>
+        <label className={"sel sort" + (sort ? " active" : "")}>
+          <ArrowUpDown size={17} />
+          Sortare
+          <ChevronDown size={16} />
+          <select
+            aria-label="Sortează ofertele"
+            value={sort}
+            onChange={(e) => {
+              order(+e.target.value);
+              more(24);
+            }}
+          >
             {sorts.map((s, i) => (
               <option value={i} key={s}>
                 {s}
@@ -260,94 +280,112 @@ export default function Radar({ data: all, day, demo }: { data: Offer[]; day: st
           </select>
         </label>
       </div>
-      <div className="shops">
-        <button aria-pressed={!shops.length} onClick={() => select([])}>
-          <Shop size={16} />
-          Toate magazinele
-        </button>
-        {stores
-          .filter((store) => data.some((o) => o.store === store))
-          .map((store) => (
-            <button
-              key={store}
-              aria-pressed={shops.includes(store)}
-              onClick={() =>
-                select(shops.includes(store) ? shops.filter((x) => x !== store) : [...shops, store])
-              }
-            >
-              <Brand store={store} />
-              {shops.includes(store) && <Check size={14} />}
+      {(changed || mode !== "weekly") && (
+        <div className="summary">
+          <span role="status">
+            {list.length} rezultate{sort > 0 && " · " + sorts[sort]}
+            {mode !== "weekly" &&
+              (mode === "deals"
+                ? " · Inclusiv reduceri online observate azi"
+                : " · Inclusiv prețuri online observate azi")}
+          </span>
+          {changed && (
+            <button className="link" onClick={reset}>
+              Resetează filtrele <X size={15} />
             </button>
-          ))}
-      </div>
-      {(category > 0 || shops.length > 0 || query) && (
-        <div className="flex justify-between mb-4">
-          <p aria-live="polite">{list.length} rezultate</p>
-          <button className="link" onClick={reset}>
-            Resetează filtrele
-          </button>
+          )}
         </div>
       )}
       <div className="deals">
         {list.slice(0, limit).map((o) => (
-          <article className="deal panel" key={o.id}>
-            <button
-              className="main-hit"
-              onClick={() => show(o)}
-              aria-label={"Compară " + o.name + " la " + o.store}
-            />
-            <div className="flex justify-between items-center">
-              <Brand store={o.store} />
-              {o.price === o.regular ? (
-                <small>{o.observed ? "Online" : "Preț de catalog"}</small>
-              ) : (
-                <span className="discount">-{discount(o)}%</span>
-              )}
-            </div>
-            <Product offer={o} />
-            <h3>
-              {o.brand && !fold(o.name).startsWith(fold(o.brand)) ? o.brand + " " : ""}
-              {o.name}
-            </h3>
-            <p>
-              {quantity(o, o.size)} <span className="mx-1">·</span> <Rate o={o} />
-            </p>
-            <div className="price-row">
-              <div>
-                <strong>
-                  {money(o.price)} <span>lei</span>
-                </strong>{" "}
-                {o.price < o.regular && <del>{money(o.regular)} lei</del>}
-              </div>
-              <Add offer={o} />
-            </div>
-            <div className="expiry">
-              <Clock3 size={14} />
-              {o.observed ? "Observat pe " + shortDate(o.from) : range(o.from, o.to)}
-              <span className="ml-auto flex gap-1 items-center">
-                <ChartNoAxesColumn size={15} />
-                Compară
-              </span>
-            </div>
-          </article>
+          <Deal key={o.id} o={o} show={() => show(o)} />
         ))}
       </div>
-      {!list.length && (
-        <div className="empty panel">
-          <Search />
+      {!list.length ? (
+        <section className="empty">
+          <img alt="" width="90" height="84" src="/early-bird.svg" />
           <h2>Nu am găsit oferte</h2>
           <p>Încearcă alt produs sau elimină câteva filtre.</p>
           <button className="secondary" onClick={reset}>
             Vezi toate ofertele
           </button>
+        </section>
+      ) : (
+        <div className="more">
+          {list.length > limit && (
+            <button className="secondary" onClick={() => more(limit + 24)}>
+              Mai multe oferte <ChevronDown size={18} />
+            </button>
+          )}
+          <p>
+            {Math.min(limit, list.length)} din {list.length} {mode === "weekly" ? "oferte" : "prețuri"} ·{" "}
+            {shopCount} {shopCount === 1 ? "magazin" : "magazine"}
+          </p>
         </div>
       )}
-      {list.length > limit && (
-        <button className="secondary mx-auto mt-7" onClick={() => more(limit + 24)}>
-          Mai multe oferte <ChevronDown size={18} />
-        </button>
-      )}
       {selected && <Compare data={data} o={selected} close={() => show(undefined)} />}
-    </>
+      {filters && (
+        <Drawer close={() => open(false)} label="Magazine și prețuri">
+          <div className="eyebrow">București</div>
+          <h2>Magazine și prețuri</h2>
+          <fieldset className="shops">
+            <legend>Selectează unul sau mai multe magazine</legend>
+            <button className="link" onClick={() => select([])} aria-pressed={!shops.length}>
+              Toate magazinele
+            </button>
+            {available.map((store) => (
+              <label key={store}>
+                <input
+                  type="checkbox"
+                  checked={shops.includes(store)}
+                  onChange={() => {
+                    more(24);
+                    select(shops.includes(store) ? shops.filter((s) => s !== store) : [...shops, store]);
+                  }}
+                />
+                <Brand store={store} />
+              </label>
+            ))}
+          </fieldset>
+          {all.some((o) => o.observed) && (
+            <fieldset className="modes">
+              <legend>Ce prețuri afișăm?</legend>
+              <label>
+                <input
+                  type="radio"
+                  name="mode"
+                  checked={mode === "weekly"}
+                  onChange={() => changeMode("weekly")}
+                />
+                Doar oferte cu perioadă confirmată
+              </label>
+              {observedDeals > 0 && (
+                <label>
+                  <input
+                    type="radio"
+                    name="mode"
+                    checked={mode === "deals"}
+                    onChange={() => changeMode("deals")}
+                  />
+                  Și reducerile online de azi ({observedDeals})
+                </label>
+              )}
+              <label>
+                <input type="radio" name="mode" checked={mode === "all"} onChange={() => changeMode("all")} />
+                Și toate prețurile online de azi
+              </label>
+              <p>
+                Prețurile observate azi nu au o perioadă confirmată. Schimbarea opțiunii resetează magazinele.
+              </p>
+            </fieldset>
+          )}
+          <div className="apply">
+            <button className="primary" onClick={() => open(false)}>
+              Vezi rezultatele ({list.length})
+            </button>
+          </div>
+        </Drawer>
+      )}
+    </PageFrame>
   );
 }

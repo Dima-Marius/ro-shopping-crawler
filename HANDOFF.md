@@ -1,8 +1,16 @@
-# Coșul Inteligent developer handoff
+# Early Bird developer handoff
 
 The priority is reliable, fully automated weekly grocery data for Bucharest. Preserve the Romanian UI, price comparison, basket optimizer and shopping lists. Use official APIs, structured data and public catalog assets first. Avoid manual weekly uploads and headless browser scraping. Keep the free extraction path working without Vision keys.
 
 Start with [AGENTS.md](AGENTS.md) and [README.md](README.md). Before editing code, read the relevant installed Next.js guide under `node_modules/next/dist/docs/`. Follow the project's upgrade reminders. The app uses Next.js 16 App Router, TypeScript, Tailwind, Drizzle and SQLite.
+
+## Early Bird interface
+
+The weekly grocery flyer is the visual reference for the app. Use the chicken mark and “Catch the best deals.” in the masthead. Write the shopping interface in Romanian. The display face is Fraunces and the interface face is DM Sans. Both are served locally. Keep the warm paper background, green ink, red savings tags and fine rules between products. The product photos and prices should be easy to scan on the first screen.
+
+- `src/components/page-frame.tsx` contains shared navigation, search and the illustrated title. The sync link is in the footer.
+- `src/lib/weekly-selection.ts` orders the first 24 offers by food theme and category diversity, then keeps the remaining offers in discount order. The strict discount sort is available under “Sortare”. “Magazine” controls both store selection and whether to include prices observed today.
+- Keep the existing `cosul:list:v1` storage key for backwards compatibility. Items without a recipe match carry their own unit.
 
 ## Weekly offers across categories
 
@@ -54,7 +62,7 @@ npm run sync
 npm run dev
 ```
 
-- Seed preserves imported offers and configured sources. The UI can display demo data when no real offers are active. Use `feed({ allowDemo: false })` for active discounts. Add `includeObserved: true` for the combined feed. Radar defaults to discounts. Recipes default to the combined feed and support `?reduceri=1` on recipe details. Delivery fees and minimum spends are excluded.
+- Seed preserves imported offers and configured sources. The UI can display demo data when no real offers are active. Use `feed({ allowDemo: false })` for active discounts. Add `includeObserved: true` for the combined feed. The homepage defaults to dated offers when available. Recipes default to the combined feed and support `?reduceri=1` on recipe details. Delivery fees and minimum spends are excluded.
 - `scripts/live.ts` copies only the source registry into in-memory SQLite. A pass requires fresh, active, published offers with page references and a successful run. Future, review, cached and demo rows cannot satisfy it.
 - `scripts/sync.ts` writes to disk. Both commands exit 1 if any selected source fails or lacks active discounts. Observation-only sources contribute to the combined totals even when that strict check fails. Inspect each result. Successful imports persist even when another chain fails. Repeat `npm run sync -- Lidl` to check deduplication. Quote multiword names, for example `npm run test:live -- "Mega Image"`.
 - `npm run test:rollover` replays public Mega Image issues 49–51 of 2026 with a controlled Date and temporary on-disk database. It checks deduplication, overlapping issues, midnight activation and expiry across New Year. It depends on those PDFs remaining accessible. The replay does not verify unattended server uptime.

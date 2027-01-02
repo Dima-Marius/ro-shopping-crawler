@@ -1,6 +1,8 @@
-# Coșul Inteligent
+# Early Bird
 
-Radar de oferte săptămânale din București, planificator de rețete și listă de cumpărături în limba română. Next.js App Router, TypeScript, Tailwind, Lucide, Drizzle și SQLite. Recomandat Node.js 24 LTS cu npm.
+*Catch the best deals.*
+
+Catalog de oferte săptămânale din București, planificator de rețete și listă de cumpărături în limba română. Next.js App Router, TypeScript, Tailwind, Lucide, Drizzle și SQLite. Recomandat Node.js 24 LTS cu npm.
 
 ```sh
 npm ci
@@ -11,10 +13,10 @@ npm run dev
 
 Deschide http://localhost:3000. Prima accesare inițializează automat baza locală. Nu sunt necesare conturi, fișiere încărcate sau chei API. Pentru unele produse sunt disponibile fotografiile comercianților. Celelalte imagini și pictograme sunt ilustrative. Prețurile demo sunt fictive. În absența ofertelor publicate și active se afișează 175 de oferte demo cu perioade săptămânale mobile. La prima ofertă reală activă se comută pe date reale, fără a completa lipsurile cu prețuri fictive.
 
-**Radarul acceptă produse din orice categorie.** Cele 25 de ingrediente servesc la calculul rețetelor. O ofertă cu prețuri și perioadă verificate poate apărea în radar chiar dacă nu intră în nicio rețetă. Vezi [verificarea din 2 ianuarie 2027](docs/weekly-offers.md).
+**Catalogul acceptă produse din orice categorie.** Cele 25 de ingrediente servesc la calculul rețetelor. O ofertă cu prețuri și perioadă verificate poate apărea în catalog chiar dacă nu intră în nicio rețetă. Vezi [verificarea din 2 ianuarie 2027](docs/weekly-offers.md).
 
-- `/` afișează implicit ofertele active cu perioadă confirmată. Eticheta „Preț de catalog” indică o sumă publicată în pliant fără un preț anterior verificat. Aceste produse nu primesc procent de reducere. Poți include separat reducerile observate azi fără perioadă publicată sau toate prețurile online observate azi. Filtrează după categorie și magazin, caută cu tasta / și apasă „Mai multe oferte” pentru următoarele 24 de produse. Produsele fără asociere la rețete se compară după nume, marcă și unitate.
-- `/retete` calculează prețul per porție pentru două persoane, inclusiv cu prețurile online observate azi. Bifează „Doar oferte cu perioadă confirmată” pentru a limita selecția. Buget înseamnă maximum 10 lei/porție, High Protein minimum 30 g proteine. Valorile nutritive sunt orientative.
+- `/` afișează implicit ofertele active cu perioadă confirmată. Eticheta „Preț de catalog” indică o sumă publicată în pliant fără un preț anterior verificat. Aceste produse nu primesc procent de reducere. În „Magazine” poți include separat reducerile observate azi fără perioadă publicată sau toate prețurile online observate azi. Selecția săptămânii pune în față reduceri alimentare din mai multe categorii, apoi restul catalogului în ordinea reducerii. Alege „Reducere maximă” pentru ordinea strictă. Filtrează după categorie și magazin, caută cu tasta / și apasă „Mai multe oferte” pentru următoarele 24 de produse. Produsele fără asociere la rețete se compară după nume, marcă și unitate.
+- `/retete` calculează prețul per porție pentru două persoane, inclusiv cu prețurile online observate azi. Bifează „Doar oferte cu perioadă confirmată” pentru a limita selecția. Buget înseamnă maximum 10 lei/porție, „Bogate în proteine” minimum 30 g proteine. Valorile nutritive sunt orientative.
 - `/retete/pui-cu-orez` permite scalarea la 1–6 porții și excluderea proviziilor. Toate costurile sunt în bani. Cantitățile sunt în g, ml sau bucăți. Optimizarea compară 13 surse și 78 de perechi, permițând combinarea pachetelor de dimensiuni diferite. Produsele la kilogram sunt modelate ca pachete fixe. Clasamentul exclude coșurile incomplete din alegerea câștigătorului. Estimarea exclude livrarea și valoarea minimă a comenzii. Fiecare canal de vânzare are propriul coș.
 - `/lista` păstrează o copie a prețurilor în localStorage pe acest dispozitiv, semnalează ofertele expirate și permite copierea ca text. Aplicația nu trimite mesaje.
 - `/admin/sync` gestionează sursele, importul manual, jurnalele, costul estimat în USD și aprobarea ofertelor.

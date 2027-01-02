@@ -1,0 +1,103 @@
+.brand {
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 640;
+  gap: 7px;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.logo {
+  display: inline-grid;
+  place-items: center;
+  position: relative;
+  width: 24px;
+  height: 23px;
+  border-radius: 5px;
+  font:
+    1000 7px/1 Arial,
+    sans-serif;
+  letter-spacing: -0.4px;
+  color: white;
+  background: #e91c2a;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.logo0 {
+  width: 32px;
+  height: 17px;
+  border-bottom: 2px solid #ffd332;
+  border-radius: 3px;
+  font-size: 8px;
+  letter-spacing: -0.2px;
+  font-style: italic;
+}
+.logo1 {
+  background: white;
+  border: 2px solid #e70a24;
+  color: #e70a24;
+  border-radius: 2px;
+  width: 22px;
+  height: 22px;
+  font-size: 17px;
+}
+.logo1 b {
+  border-bottom: 2px solid;
+  font-weight: 1000;
+  height: 16px;
+  line-height: 0.85;
+}
+.logo2 {
+  background: #ee1e2d;
+  border-bottom: 4px solid #229b49;
+  width: 29px;
+  height: 18px;
+  font-size: 9px;
+  border-radius: 3px;
+}
+.logo3 {
+  background: #ec2026;
+  color: #ffdd65;
+  font-size: 18px;
+  border: 1px solid #ec2026;
+  box-shadow: inset 0 0 0 1px #ffdf71;
+}
+.logo3 b {
+  transform: scaleX(-1);
+}
+.logo4 {
+  color: #004d9e;
+  background: radial-gradient(#ffe82c 55%, #e32c29 57% 62%, #0549a0 63%);
+  font-size: 8px;
+  border-radius: 3px;
+}
+.logo5 {
+  background: none;
+}
+.logo6 {
+  background: none;
+}
+.logo7,
+.logo8,
+.logo9,
+.logo10,
+.logo11,
+.logo12 {
+  font-size: 15px;
+  background: #136644;
+}
+.logo8 {
+  background: #993e08;
+}
+.logo9 {
+  background: #154492;
+}
+.logo10 {
+  background: #00749b;
+}
+.logo11 {
+  background: #c41632;
+}
+.logo12 {
+  background: #6a2779;
+}
