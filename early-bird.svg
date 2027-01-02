@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 100" fill="#163d2c">
+  <title>Early Bird</title>
+  <g stroke="#163d2c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M47 78 40 92l-9-1m9 1 9 2m10-15 9 11 9-5m-9 5 7 3" fill="none"/>
+    <path d="M53 29C33 18 42 3 55 15 56-3 72 0 69 14 82 0 94 15 77 25M83 34q17 19 2 24-9 3-10-12" fill="#e34124"/>
+    <path d="M82 28 103 36 83 42Z" fill="#f3aa24"/>
+    <path d="M27 50C27 26 6 21 9 37 0 31-1 48 13 51 3 57 13 66 25 61Z"/>
+    <path d="M13 44Q14 39 29 44C48 50 42 15 65 17Q85 17 85 36C85 46 94 55 83 71 69 91 28 89 17 62Z" fill="#fff9e6"/>
+    <path d="M29 51Q41 56 50 47C65 32 79 65 57 70Q36 74 29 51Z" fill="#f6af28"/>
+    <path d="M49 60q6 2 10-4" fill="none" stroke-width="3"/>
+  </g>
+  <circle cx="72" cy="31" r="4.3"/>
+  <ellipse cx="66" cy="40" rx="5.2" ry="3" fill="#e34124"/>
+  <path d="M21 5q0 11 9 12-9 1-9 11-2-10-10-11 8-1 10-12" fill="#df4021"/>
+</svg>
